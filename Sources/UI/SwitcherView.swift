@@ -1,0 +1,820 @@
+import SwiftUI
+import AppKit
+
+struct IconBarMetrics {
+    let scale: DisplayScale
+
+    var maxIcon: CGFloat {
+        switch scale {
+        case .small: return 64
+        case .medium: return 80
+        case .large: return 96
+        }
+    }
+
+    var minIcon: CGFloat { 20 }
+
+    var spacing: CGFloat {
+        switch scale {
+        case .small: return 12
+        case .medium: return 14
+        case .large: return 18
+        }
+    }
+
+    var horizontalPadding: CGFloat {
+        switch scale {
+        case .small: return 32
+        case .medium: return 36
+        case .large: return 44
+        }
+    }
+
+    var verticalPadding: CGFloat {
+        switch scale {
+        case .small: return 10
+        case .medium: return 12
+        case .large: return 14
+        }
+    }
+
+    var labelHeight: CGFloat {
+        switch scale {
+        case .small: return 15
+        case .medium: return 16
+        case .large: return 17
+        }
+    }
+
+    var labelSpacing: CGFloat {
+        switch scale {
+        case .small: return 6
+        case .medium: return 8
+        case .large: return 9
+        }
+    }
+
+    var ringInset: CGFloat {
+        switch scale {
+        case .small: return 16
+        case .medium: return 18
+        case .large: return 20
+        }
+    }
+
+    var labelFont: CGFloat {
+        switch scale {
+        case .small: return 11
+        case .medium: return 12
+        case .large: return 13
+        }
+    }
+
+    var topSpacer: CGFloat {
+        labelSpacing + labelHeight / 2
+    }
+
+    func idealWidth(count: Int) -> CGFloat {
+        let count = CGFloat(max(count, 1))
+        return count * (maxIcon + ringInset) + (count - 1) * spacing + horizontalPadding
+    }
+
+    func iconSize(forWidth width: CGFloat, count: Int) -> CGFloat {
+        let count = CGFloat(max(count, 1))
+        let available = width - horizontalPadding - spacing * (count - 1)
+        let itemWidth = available / count
+        return min(maxIcon, max(minIcon, itemWidth - ringInset))
+    }
+
+    func barHeight(iconSize: CGFloat) -> CGFloat {
+        iconSize + ringInset + topSpacer + labelSpacing + labelHeight + verticalPadding
+    }
+}
+
+struct DisplayMetrics {
+    let scale: DisplayScale
+
+    // 纵向：缩略图
+    var thumbnailRowHeight: CGFloat {
+        switch scale {
+        case .small: return 76
+        case .medium: return 96
+        case .large: return 118
+        }
+    }
+
+    var thumbnailWidth: CGFloat {
+        switch scale {
+        case .small: return 150
+        case .medium: return 190
+        case .large: return 240
+        }
+    }
+
+    var thumbnailTitleFont: CGFloat {
+        switch scale {
+        case .small: return 12
+        case .medium: return 13
+        case .large: return 15
+        }
+    }
+
+    var thumbnailSubtitleFont: CGFloat {
+        switch scale {
+        case .small: return 10
+        case .medium: return 11
+        case .large: return 12
+        }
+    }
+
+    // 纵向：仅图标
+    var iconRowHeight: CGFloat {
+        switch scale {
+        case .small: return 52
+        case .medium: return 64
+        case .large: return 76
+        }
+    }
+
+    var iconRowIcon: CGFloat {
+        switch scale {
+        case .small: return 26
+        case .medium: return 34
+        case .large: return 42
+        }
+    }
+
+    var iconRowTitleFont: CGFloat {
+        switch scale {
+        case .small: return 11
+        case .medium: return 12
+        case .large: return 14
+        }
+    }
+
+    var iconRowSubtitleFont: CGFloat {
+        switch scale {
+        case .small: return 9
+        case .medium: return 10
+        case .large: return 11
+        }
+    }
+
+    // 横向：缩略图卡片
+    var cardWidth: CGFloat {
+        switch scale {
+        case .small: return 170
+        case .medium: return 200
+        case .large: return 240
+        }
+    }
+
+    var cardTitleFont: CGFloat {
+        switch scale {
+        case .small: return 10
+        case .medium: return 11
+        case .large: return 12
+        }
+    }
+
+    var cardSubtitleFont: CGFloat {
+        switch scale {
+        case .small: return 9
+        case .medium: return 10
+        case .large: return 11
+        }
+    }
+
+    var cardHeight: CGFloat {
+        cardWidth * 0.62 + 62
+    }
+
+    var horizontalPanelHeight: CGFloat {
+        cardHeight + 40
+    }
+
+    // 纵向面板宽度
+    var verticalPanelWidth: CGFloat {
+        switch scale {
+        case .small: return 380
+        case .medium: return 440
+        case .large: return 520
+        }
+    }
+
+    var bar: IconBarMetrics {
+        IconBarMetrics(scale: scale)
+    }
+}
+
+struct SwitcherView: View {
+    @Bindable var model: SwitcherModel
+
+    private var settings: AppSettings { model.settings }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let radius = panelCornerRadius(height: geometry.size.height)
+
+            GlassContainer(
+                kind: settings.glassKind,
+                liquidClear: settings.liquidStyleClear,
+                cornerRadius: radius,
+                tint: settings.tint.color
+            ) {
+                panelContent
+            }
+            .id("\(settings.glassKind.rawValue)-\(settings.liquidStyleClear)-\(settings.tint.rawValue)")
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        }
+    }
+
+    private func panelCornerRadius(height: CGFloat) -> CGFloat {
+        let base = CGFloat(settings.cornerRadius)
+        guard settings.layout == .horizontal else { return base }
+        // 横向面板把左右两侧做得更圆，整体接近椭圆矩形。
+        return min(height / 2, max(base, height * 0.32))
+    }
+
+    private var isMinimalBar: Bool {
+        settings.layout == .horizontal && settings.displayStyle == .icon
+    }
+
+    private var panelContent: some View {
+        VStack(spacing: 0) {
+            content
+
+            if !isMinimalBar {
+                Divider().opacity(0.14)
+                footer
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if model.isLoading && model.items.isEmpty {
+            VStack(spacing: 10) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在读取窗口…")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if model.items.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "rectangle.on.rectangle.slash")
+                    .font(.system(size: 26, weight: .light))
+                    .foregroundStyle(.secondary)
+                Text("没有可切换的窗口")
+                    .font(.system(size: 13, weight: .medium))
+                Text("请确认已在系统设置中授予辅助功能权限")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if settings.layout == .vertical {
+            if settings.displayStyle == .thumbnail {
+                verticalThumbnailList
+            } else {
+                verticalIconList
+            }
+        } else if settings.displayStyle == .icon {
+            horizontalIconBar
+        } else {
+            horizontalList
+        }
+    }
+
+    // MARK: - 纵向 / 缩略图
+
+    private var verticalThumbnailList: some View {
+        let baseRowHeight = DisplayMetrics(scale: settings.displayScale).thumbnailRowHeight
+        return GeometryReader { geometry in
+            let count = max(model.items.count, 1)
+            let spacing: CGFloat = 4
+            let totalSpacing = spacing * CGFloat(max(count - 1, 0))
+            let available = geometry.size.height - 16 - totalSpacing
+            let rowHeight = min(baseRowHeight, max(32, available / CGFloat(count)))
+
+            VStack(spacing: spacing) {
+                ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                    WindowRow(
+                        item: item,
+                        isSelected: index == model.selectedIndex,
+                        thumbnail: model.thumbnails[item.id],
+                        settings: settings,
+                        rowHeight: rowHeight,
+                        onActivate: { model.activate(index) },
+                        onMinimize: { model.minimize(index) },
+                        onClose: { model.close(index) }
+                    )
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .clipped()
+        }
+    }
+
+    // MARK: - 纵向 / 仅图标
+
+    private var verticalIconList: some View {
+        let baseRowHeight = DisplayMetrics(scale: settings.displayScale).iconRowHeight
+        return GeometryReader { geometry in
+            let count = max(model.items.count, 1)
+            let spacing: CGFloat = 3
+            let totalSpacing = spacing * CGFloat(max(count - 1, 0))
+            let available = geometry.size.height - 16 - totalSpacing
+            let rowHeight = min(baseRowHeight, max(28, available / CGFloat(count)))
+
+            VStack(spacing: spacing) {
+                ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                    IconRow(
+                        item: item,
+                        isSelected: index == model.selectedIndex,
+                        rowHeight: rowHeight,
+                        focusStyle: settings.focusStyle,
+                        cornerRadius: CGFloat(settings.cornerRadius),
+                        scale: settings.displayScale,
+                        onActivate: { model.activate(index) }
+                    )
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .clipped()
+        }
+    }
+
+    // MARK: - 横向
+
+    private var horizontalList: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                        ThumbnailCard(
+                            item: item,
+                            isSelected: index == model.selectedIndex,
+                            thumbnail: model.thumbnails[item.id],
+                            width: DisplayMetrics(scale: settings.displayScale).cardWidth,
+                            focusStyle: settings.focusStyle,
+                            cornerRadius: CGFloat(settings.cornerRadius),
+                            scale: settings.displayScale,
+                            onActivate: { model.activate(index) }
+                        )
+                        .id(item.id)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 10)
+            }
+            .onChange(of: model.selectedIndex) { _, _ in
+                scrollToSelection(proxy)
+            }
+        }
+    }
+
+    private var horizontalIconBar: some View {
+        let bar = IconBarMetrics(scale: settings.displayScale)
+        return GeometryReader { geometry in
+            let count = max(model.items.count, 1)
+            let iconSize = bar.iconSize(forWidth: geometry.size.width, count: count)
+
+            HStack(alignment: .top, spacing: bar.spacing) {
+                ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                    IconBarItem(
+                        item: item,
+                        isSelected: index == model.selectedIndex,
+                        iconSize: iconSize,
+                        focusStyle: settings.focusStyle,
+                        cornerRadius: CGFloat(settings.cornerRadius),
+                        scale: settings.displayScale,
+                        onActivate: { model.activate(index) }
+                    )
+                }
+            }
+            .padding(.horizontal, bar.horizontalPadding / 2)
+            .padding(.vertical, bar.verticalPadding / 2)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        }
+    }
+
+    private func scrollToSelection(_ proxy: ScrollViewProxy) {
+        guard let selectedID = model.selectedID else { return }
+        // 等布局完成后再滚动，避免横向懒加载项估算宽度导致定位到错误位置。
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.12)) {
+                proxy.scrollTo(selectedID, anchor: .center)
+            }
+        }
+    }
+
+    private var footer: some View {
+        ZStack {
+            HStack(spacing: 12) {
+                Text("←→↑↓ 选择")
+                Text("↩ 切换")
+                Text("⎋ 取消")
+                Spacer()
+                Text(model.settings.hotkey.displayString)
+                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.white.opacity(0.1)))
+            }
+
+            Text(model.isLoading ? "正在读取…" : "\(model.items.count) \(settings.grouping == .app ? "个应用" : "个窗口")")
+                .font(.system(size: 10))
+        }
+        .font(.system(size: 10))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+    }
+}
+
+// MARK: - 子视图
+
+private struct GlassSelection: View {
+    let cornerRadius: CGFloat
+    let style: FocusStyle
+
+    private var fillColors: [Color] {
+        switch style {
+        case .light:
+            return [
+                Color.white.opacity(0.26),
+                Color.accentColor.opacity(0.28),
+                Color.accentColor.opacity(0.12)
+            ]
+        case .deep:
+            return [
+                Color.white.opacity(0.14),
+                Color.black.opacity(0.32),
+                Color.black.opacity(0.20)
+            ]
+        }
+    }
+
+    private var borderColors: [Color] {
+        switch style {
+        case .light:
+            return [
+                Color.white.opacity(0.70),
+                Color.accentColor.opacity(0.35),
+                Color.white.opacity(0.06)
+            ]
+        case .deep:
+            return [
+                Color.white.opacity(0.45),
+                Color.white.opacity(0.14),
+                Color.black.opacity(0.22)
+            ]
+        }
+    }
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(
+                LinearGradient(
+                    colors: fillColors,
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: borderColors,
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1
+                    )
+            )
+            .shadow(
+                color: style == .light ? Color.accentColor.opacity(0.16) : Color.black.opacity(0.28),
+                radius: style == .light ? 8 : 10,
+                x: 0,
+                y: style == .light ? 3 : 4
+            )
+    }
+}
+
+private struct StatusBadge: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 9, weight: .medium))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Color.white.opacity(0.12)))
+            .foregroundStyle(.secondary)
+    }
+}
+
+private struct WindowThumbnail: View {
+    let item: WindowItem
+    let thumbnail: NSImage?
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.black.opacity(0.22))
+
+            if let thumbnail {
+                Image(nsImage: thumbnail)
+                    .resizable()
+                    .scaledToFill()
+            } else if let icon = item.appIcon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .frame(width: 30, height: 30)
+                    .opacity(item.isMinimized ? 0.9 : 0.45)
+            } else {
+                Image(systemName: "macwindow")
+                    .font(.system(size: 20))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+        )
+    }
+}
+
+private struct WindowRow: View {
+    let item: WindowItem
+    let isSelected: Bool
+    let thumbnail: NSImage?
+    let settings: AppSettings
+    let rowHeight: CGFloat
+    let onActivate: () -> Void
+    let onMinimize: () -> Void
+    let onClose: () -> Void
+
+    @State private var isHovered = false
+
+    private var metrics: DisplayMetrics {
+        DisplayMetrics(scale: settings.displayScale)
+    }
+
+    private var thumbnailHeight: CGFloat {
+        max(24, rowHeight - 16)
+    }
+
+    private var thumbnailWidth: CGFloat {
+        let scale = rowHeight / max(metrics.thumbnailRowHeight, 1)
+        return max(80, metrics.thumbnailWidth * scale)
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            WindowThumbnail(
+                item: item,
+                thumbnail: thumbnail,
+                width: thumbnailWidth,
+                height: thumbnailHeight
+            )
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(item.displayTitle)
+                    .font(.system(size: metrics.thumbnailTitleFont, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                HStack(spacing: 6) {
+                    if let icon = item.appIcon {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .frame(width: metrics.thumbnailSubtitleFont + 2, height: metrics.thumbnailSubtitleFont + 2)
+                    }
+                    Text(item.appName)
+                        .font(.system(size: metrics.thumbnailSubtitleFont))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if item.isMinimized {
+                        StatusBadge(text: "已最小化")
+                    } else if !item.isOnScreen {
+                        StatusBadge(text: "其它空间")
+                    }
+                }
+            }
+
+            Spacer(minLength: 6)
+
+            if isHovered || isSelected {
+                HStack(spacing: 7) {
+                    Button(action: onMinimize) {
+                        Image(systemName: "minus.circle.fill")
+                    }
+                    .help("最小化")
+
+                    Button(action: onClose) {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .help("关闭窗口")
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
+                .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(height: rowHeight)
+        .background {
+            if isSelected {
+                GlassSelection(cornerRadius: CGFloat(settings.cornerRadius), style: settings.focusStyle)
+            } else if isHovered {
+                RoundedRectangle(cornerRadius: CGFloat(settings.cornerRadius), style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: CGFloat(settings.cornerRadius), style: .continuous))
+        .onHover { hovered in
+            withAnimation(.easeOut(duration: 0.1)) {
+                isHovered = hovered
+            }
+        }
+        .onTapGesture(perform: onActivate)
+    }
+}
+
+private struct IconRow: View {
+    let item: WindowItem
+    let isSelected: Bool
+    let rowHeight: CGFloat
+    let focusStyle: FocusStyle
+    let cornerRadius: CGFloat
+    let scale: DisplayScale
+    let onActivate: () -> Void
+
+    @State private var isHovered = false
+
+    private var metrics: DisplayMetrics { DisplayMetrics(scale: scale) }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let icon = item.appIcon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .frame(
+                        width: min(metrics.iconRowIcon, rowHeight - 18),
+                        height: min(metrics.iconRowIcon, rowHeight - 18)
+                    )
+            } else {
+                Image(systemName: "macwindow")
+                    .font(.system(size: metrics.iconRowIcon * 0.55))
+                    .frame(width: metrics.iconRowIcon, height: metrics.iconRowIcon)
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.displayTitle)
+                    .font(.system(size: metrics.iconRowTitleFont, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                HStack(spacing: 6) {
+                    Text(item.appName)
+                        .font(.system(size: metrics.iconRowSubtitleFont))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if item.isMinimized {
+                        StatusBadge(text: "已最小化")
+                    } else if !item.isOnScreen {
+                        StatusBadge(text: "其它空间")
+                    }
+                }
+            }
+
+            Spacer(minLength: 4)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: rowHeight)
+        .background {
+            if isSelected {
+                GlassSelection(cornerRadius: cornerRadius, style: focusStyle)
+            } else if isHovered {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .onHover { hovered in
+            withAnimation(.easeOut(duration: 0.1)) {
+                isHovered = hovered
+            }
+        }
+        .onTapGesture(perform: onActivate)
+    }
+}
+
+private struct IconBarItem: View {
+    let item: WindowItem
+    let isSelected: Bool
+    let iconSize: CGFloat
+    let focusStyle: FocusStyle
+    let cornerRadius: CGFloat
+    let scale: DisplayScale
+    let onActivate: () -> Void
+
+    private var bar: IconBarMetrics { IconBarMetrics(scale: scale) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // 上方留出少量空间，让图标在面板中接近垂直居中。
+            Color.clear
+                .frame(height: bar.topSpacer)
+
+            ZStack {
+                if isSelected {
+                    GlassSelection(cornerRadius: ringRadius, style: focusStyle)
+                        .frame(width: iconSize + bar.ringInset, height: iconSize + bar.ringInset)
+                }
+
+                if let icon = item.appIcon {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .frame(width: iconSize, height: iconSize)
+                        .shadow(color: .black.opacity(0.22), radius: 3, y: 2)
+                } else {
+                    Image(systemName: "macwindow")
+                        .font(.system(size: iconSize * 0.4))
+                        .frame(width: iconSize, height: iconSize)
+                }
+            }
+            .frame(width: iconSize + bar.ringInset, height: iconSize + bar.ringInset)
+
+            Text(isSelected ? item.appName : " ")
+                .font(.system(size: bar.labelFont, weight: .semibold))
+                .lineLimit(1)
+                .frame(width: iconSize + bar.ringInset, height: bar.labelHeight)
+                .padding(.top, bar.labelSpacing)
+                .opacity(isSelected ? 1 : 0)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onActivate)
+    }
+
+    private var ringRadius: CGFloat {
+        min(cornerRadius, iconSize * 0.26)
+    }
+}
+
+private struct ThumbnailCard: View {
+    let item: WindowItem
+    let isSelected: Bool
+    let thumbnail: NSImage?
+    let width: CGFloat
+    let focusStyle: FocusStyle
+    let cornerRadius: CGFloat
+    let scale: DisplayScale
+    let onActivate: () -> Void
+
+    private var metrics: DisplayMetrics { DisplayMetrics(scale: scale) }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            WindowThumbnail(
+                item: item,
+                thumbnail: thumbnail,
+                width: width,
+                height: width * 0.62
+            )
+
+            Text(item.displayTitle)
+                .font(.system(size: metrics.cardTitleFont, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(width: width)
+
+            Text(item.appName)
+                .font(.system(size: metrics.cardSubtitleFont))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(width: width)
+        }
+        .padding(8)
+        .background {
+            if isSelected {
+                GlassSelection(cornerRadius: cornerRadius, style: focusStyle)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .onTapGesture(perform: onActivate)
+    }
+}

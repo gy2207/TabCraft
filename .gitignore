@@ -1,0 +1,12 @@
+.DS_Store
+
+# 构建产物
+build/
+
+# XcodeGen 生成物
+TabCraft.xcodeproj/
+xcuserdata/
+*.xcuserstate
+
+# 本地工具缓存
+.trae/

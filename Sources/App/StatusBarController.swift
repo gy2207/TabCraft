@@ -1,0 +1,85 @@
+import AppKit
+
+@MainActor
+final class StatusBarController: NSObject, NSMenuDelegate {
+    private let statusItem: NSStatusItem
+    private weak var switcher: SwitcherController?
+    private let runningItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let showItem = NSMenuItem(title: "显示面板", action: nil, keyEquivalent: "")
+
+    init(switcher: SwitcherController) {
+        self.switcher = switcher
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        super.init()
+        configure()
+    }
+
+    private func configure() {
+        if let button = statusItem.button {
+            button.image = MenuBarIcon.image()
+            button.image?.isTemplate = true
+            button.imagePosition = .imageOnly
+        }
+
+        let menu = NSMenu()
+        menu.delegate = self
+
+        runningItem.target = self
+        runningItem.action = #selector(toggleRunning)
+        menu.addItem(runningItem)
+
+        menu.addItem(.separator())
+
+        showItem.target = self
+        showItem.action = #selector(showSwitcher)
+        menu.addItem(showItem)
+
+        let settingsItem = NSMenuItem(title: "偏好设置…", action: #selector(showSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(title: "退出 TabCraft", action: #selector(quit), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+        applyRunningState()
+    }
+
+    func setVisible(_ visible: Bool) {
+        statusItem.isVisible = visible
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        applyRunningState()
+    }
+
+    private func applyRunningState() {
+        let enabled = SettingsStore.shared.settings.isEnabled
+        runningItem.title = enabled ? "运行中" : "未运行"
+        runningItem.state = enabled ? .on : .off
+        showItem.isEnabled = enabled
+    }
+
+    @objc private func toggleRunning() {
+        SettingsStore.shared.settings.isEnabled.toggle()
+        if !SettingsStore.shared.settings.isEnabled {
+            switcher?.cancel()
+        }
+        applyRunningState()
+    }
+
+    @objc private func showSwitcher() {
+        switcher?.show()
+    }
+
+    @objc private func showSettings() {
+        switcher?.showSettings()
+    }
+
+    @objc private func quit() {
+        NSApp.terminate(nil)
+    }
+}
