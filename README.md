@@ -51,6 +51,16 @@ TabCraft 是一款面向 macOS 26 的原生级窗口切换器。它补足了系�
 
 > 首次运行会提示授权；在「系统设置 → 隐私与安全性」中为 TabCraft 打开对应权限后，建议重启 App。屏幕录制权限修改后必须重启 App 才生效。
 
+## 下载安装
+
+从 [GitHub Releases](https://github.com/gy2207/TabCraft/releases) 下载 `TabCraft-1.0.0-macOS.zip`，解压后将 `TabCraft.app` 拖入「应用程序」。
+
+本项目使用 ad-hoc 签名，未经过 Apple 公证。首次打开如被系统拦截，请到「系统设置 → 隐私与安全性」点击「仍要打开」；也可以在终端移除隔离标记后再打开：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/TabCraft.app
+```
+
 ## 构建
 
 项目使用 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 管理工程文件：
