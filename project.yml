@@ -26,8 +26,8 @@ targets:
       properties:
         CFBundleDisplayName: TabCraft
         CFBundleName: TabCraft
-        CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "1.1"
+        CFBundleVersion: "2"
         CFBundleIconFile: AppIcon
         LSUIElement: true
         LSMinimumSystemVersion: "26.0"
@@ -41,4 +41,18 @@ targets:
         PRODUCT_NAME: TabCraft
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
     scheme:
-      testTargets: []
+      testTargets:
+        - TabCraftTests
+  TabCraftTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+      # 纯逻辑测试直接复用源码，避免启动宿主 App。
+      - path: Sources/Core/AppCompatibility.swift
+      - path: Sources/Core/UpdateChecker.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.guoyu.windowswitcher.tests
+        PRODUCT_NAME: TabCraftTests
+        GENERATE_INFOPLIST_FILE: YES

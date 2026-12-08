@@ -9,6 +9,8 @@ struct SettingsView: View {
     @State private var permissionTick = 0
     @State private var takeoverEnabled = SystemCmdTabTakeover.isDisabled()
     @State private var showRestartAlert = false
+    @State private var launchError: String?
+    @State private var updateStatus: UpdateStatus = .idle
     @State private var showAppPicker = false
     @State private var showFilterHelp = false
     @State private var selectedTab: SettingsTab? = .appearance
@@ -66,6 +68,14 @@ struct SettingsView: View {
             Button("稍后", role: .cancel) {}
         } message: {
             Text("重启 Dock 后生效；如果 ⌘Tab 仍被系统占用，请重新登录 macOS。接管期间请保持本 App 运行。")
+        }
+        .alert("无法更新开机自启动", isPresented: Binding(
+            get: { launchError != nil },
+            set: { if !$0 { launchError = nil } }
+        )) {
+            Button("好", role: .cancel) { launchError = nil }
+        } message: {
+            Text(launchError ?? "")
         }
     }
 
@@ -490,15 +500,37 @@ struct SettingsView: View {
 
     // MARK: - 行为
 
+    private var launchAtLoginBinding: Binding<Bool> {
+        Binding(
+            get: { store.settings.launchAtLogin },
+            set: { enabled in
+                do {
+                    try LaunchAtLogin.set(enabled)
+                    store.settings.launchAtLogin = enabled
+                } catch {
+                    launchError = error.localizedDescription
+                }
+            }
+        )
+    }
+
     private var behaviorSection: some View {
         Section("行为") {
             Toggle("显示最小化窗口", isOn: $store.settings.showMinimized)
             Toggle("显示已隐藏的应用窗口", isOn: $store.settings.showHiddenApps)
             Toggle("显示其它 Space 的窗口", isOn: $store.settings.showOtherSpaces)
 
-            Toggle("在菜单栏显示图标", isOn: $store.settings.showInMenuBar)
+            Toggle("显示在菜单栏", isOn: $store.settings.showInMenuBar)
+            Toggle("显示在 Dock", isOn: $store.settings.showInDock)
 
-            Text("关闭后图标会移到 Dock；点击 Dock 图标可重新打开偏好设置。")
+            Text("两个位置可同时开启；都关闭时仍可通过快捷键使用。")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Toggle("开机自启动", isOn: launchAtLoginBinding)
+
+            Text("首次开启后，如系统提示需要批准，请在「系统设置 → 通用 → 登录项」中允许。")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -570,15 +602,83 @@ struct SettingsView: View {
                 Text("TabCraft")
                     .font(.system(size: 12, weight: .semibold))
                 Spacer()
-                Text("1.0")
+                Text(UpdateChecker.currentVersion)
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
             Text("macOS 26+ 原生窗口切换器 · 纵向窗口列表 · 液态 / 毛玻璃外观")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
+
+            HStack(spacing: 8) {
+                Button("检查更新") {
+                    Task { await checkForUpdates() }
+                }
+                .disabled(updateStatus == .checking)
+
+                if updateStatus == .checking {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+
+                Spacer()
+            }
+
+            updateStatusView
         }
     }
+
+    @ViewBuilder
+    private var updateStatusView: some View {
+        switch updateStatus {
+        case .idle, .checking:
+            EmptyView()
+        case .upToDate:
+            Text("已是最新版本")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+        case .available(let release):
+            HStack(spacing: 8) {
+                Text("发现新版本 \(release.version)")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                Button("前往下载") {
+                    NSWorkspace.shared.open(release.pageURL)
+                }
+                .buttonStyle(.link)
+            }
+        case .failed(let message):
+            Text(message)
+                .font(.system(size: 10))
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @MainActor
+    private func checkForUpdates() async {
+        updateStatus = .checking
+        do {
+            let release = try await UpdateChecker.fetchLatestRelease()
+            if UpdateChecker.isNewer(release.version, than: UpdateChecker.currentVersion) {
+                updateStatus = .available(release)
+            } else {
+                updateStatus = .upToDate
+            }
+        } catch let error as UpdateChecker.CheckError {
+            updateStatus = .failed(error.errorDescription ?? "检查更新失败")
+        } catch {
+            updateStatus = .failed("检查更新失败：\(error.localizedDescription)")
+        }
+    }
+}
+
+private enum UpdateStatus: Equatable {
+    case idle
+    case checking
+    case upToDate
+    case available(UpdateChecker.Release)
+    case failed(String)
 }
 
 private struct AppPickerRow: View {

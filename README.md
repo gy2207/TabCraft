@@ -61,6 +61,15 @@ TabCraft 是一款面向 macOS 26 的原生级窗口切换器。它补足了系�
 xattr -dr com.apple.quarantine /Applications/TabCraft.app
 ```
 
+## 测试
+
+```bash
+xcodebuild -project TabCraft.xcodeproj -scheme TabCraft \
+  -destination 'platform=macOS' test
+```
+
+单元测试覆盖应用兼容层的窗口能力分类、隐藏辅助窗口判定、同名幽灵窗口合并与激活策略选择。
+
 ## 构建
 
 项目使用 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 管理工程文件：

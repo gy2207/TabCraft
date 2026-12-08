@@ -28,11 +28,6 @@ final class WindowEnumerator {
         let subrole: String?
         let frame: CGRect?
         let isMinimized: Bool
-
-        var isAuxiliary: Bool {
-            guard let subrole else { return false }
-            return subrole != "AXStandardWindow"
-        }
     }
 
     func enumerate() async -> EnumerationResult {
@@ -64,6 +59,15 @@ final class WindowEnumerator {
 
         let axRecordsByPID = axWindowsByPID(for: usableApplications)
 
+        // 按应用探测窗口能力：AX 能映射到真实窗口的应用视为 AX 可信，否则为不透明应用。
+        let capabilitiesByPID: [pid_t: AppWindowCapability] = axRecordsByPID.reduce(into: [:]) { result, entry in
+            let hasMapped = entry.value.contains { record in
+                guard let id = record.windowID else { return false }
+                return windowsByID[id] != nil
+            }
+            result[entry.key] = AppWindowCapability(hasMappedAXWindow: hasMapped)
+        }
+
         var itemsByPID: [pid_t: [WindowItem]] = [:]
         var representedFingerprints = Set<String>()
 
@@ -79,16 +83,27 @@ final class WindowEnumerator {
                 return fingerprint(pid: pid, title: $0.title, frame: frame) == fingerprint(pid: pid, title: window.title ?? "", frame: window.frame)
             })
 
-            let sckTitle = (window.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let title = sckTitle.isEmpty ? (record?.title ?? "") : sckTitle
-
-            // 无标题窗口只有在能对应到 AX 标准窗口时才保留，避免列出隐藏的工具窗口。
-            if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               record?.subrole != "AXStandardWindow" {
+            let capability = capabilitiesByPID[pid] ?? .screenCaptureOnly
+            if AppCompatibility.isHiddenAuxiliaryWindow(
+                capability: capability,
+                hasAXRecord: record != nil,
+                isOnScreen: window.isOnScreen
+            ) {
                 continue
             }
 
-            if settings.hideAuxiliaryWindows, record?.isAuxiliary == true { continue }
+            let sckTitle = (window.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = sckTitle.isEmpty ? (record?.title ?? "") : sckTitle
+
+            // 无标题窗口只有在能对应到正常层的 AX 标准窗口或对话框时才保留，避免列出工具面板与浮层。
+            if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               !AppCompatibility.keepsUntitledWindow(
+                   hasAXRecord: record != nil,
+                   subrole: record?.subrole,
+                   windowLayer: window.windowLayer
+               ) {
+                continue
+            }
 
             let item = WindowItem(
                 id: "\(pid)-\(window.windowID)",
@@ -140,7 +155,6 @@ final class WindowEnumerator {
                    ["AXUnknown", "AXSystemDialog", "AXFloatingWindow", "AXDialog", "AXSheet"].contains(subrole) {
                     continue
                 }
-                if settings.hideAuxiliaryWindows && record.isAuxiliary { continue }
 
                 let frame = record.frame ?? .zero
                 let key = fingerprint(pid: pid, title: title, frame: frame)
@@ -162,6 +176,28 @@ final class WindowEnumerator {
                 )
                 itemsByPID[pid, default: []].append(item)
                 representedFingerprints.insert(key)
+            }
+        }
+
+        // 2.5) 合并同名窗口：只针对拿不到 AX 窗口的应用（如微信）。
+        // 同名窗口里若已有上屏项，丢弃离屏的幽灵项；全部离屏时只保留面积最大的一个。
+        for (pid, windows) in itemsByPID {
+            guard AppCompatibility.mergesSameTitleGhosts(capability: capabilitiesByPID[pid] ?? .screenCaptureOnly) else {
+                continue
+            }
+
+            let candidates = windows.map { item in
+                AppCompatibility.CompatibleWindow(
+                    id: item.id,
+                    title: item.title,
+                    isOnScreen: item.isOnScreen,
+                    hasAXElement: item.axElement != nil,
+                    area: item.frame.width * item.frame.height
+                )
+            }
+            let drop = AppCompatibility.ghostWindowIDsToDrop(candidates)
+            if !drop.isEmpty {
+                itemsByPID[pid] = windows.filter { !drop.contains($0.id) }
             }
         }
 

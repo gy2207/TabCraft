@@ -177,8 +177,12 @@ struct AppSettings: Codable {
     var displayStyle: DisplayStyle = .thumbnail
     var displayScale: DisplayScale = .medium
     var isEnabled: Bool = true
-    /// 是否在菜单栏显示图标；关闭后改为在 Dock 显示，点击 Dock 图标打开偏好设置。
+    /// 是否在菜单栏显示图标。
     var showInMenuBar: Bool = true
+    /// 是否在 Dock 显示图标；两个位置可以同时开启。
+    var showInDock: Bool = false
+    /// 是否开机自启动。
+    var launchAtLogin: Bool = false
     var grouping: GroupingMode = .window
     var panelWidth: Double = 460
     var panelHeight: Double = 600
@@ -187,7 +191,6 @@ struct AppSettings: Codable {
     var autoHeight: Bool = true
     var showMinimized: Bool = true
     var showHiddenApps: Bool = true
-    var hideAuxiliaryWindows: Bool = false
     var showOtherSpaces: Bool = true
     var sortMode: SortMode = .recent
     var filterRules: [FilterRule] = []
@@ -210,6 +213,9 @@ struct AppSettings: Codable {
         displayScale = try container.decodeIfPresent(DisplayScale.self, forKey: .displayScale) ?? fallback.displayScale
         isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? fallback.isEnabled
         showInMenuBar = try container.decodeIfPresent(Bool.self, forKey: .showInMenuBar) ?? fallback.showInMenuBar
+        // 旧版本只有菜单栏开关，Dock 显示与菜单栏互斥；升级时沿用该行为。
+        showInDock = try container.decodeIfPresent(Bool.self, forKey: .showInDock) ?? (!showInMenuBar)
+        launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? fallback.launchAtLogin
         grouping = try container.decodeIfPresent(GroupingMode.self, forKey: .grouping) ?? fallback.grouping
         panelWidth = try container.decodeIfPresent(Double.self, forKey: .panelWidth) ?? fallback.panelWidth
         panelHeight = try container.decodeIfPresent(Double.self, forKey: .panelHeight) ?? fallback.panelHeight
@@ -218,7 +224,6 @@ struct AppSettings: Codable {
         autoHeight = try container.decodeIfPresent(Bool.self, forKey: .autoHeight) ?? fallback.autoHeight
         showMinimized = try container.decodeIfPresent(Bool.self, forKey: .showMinimized) ?? fallback.showMinimized
         showHiddenApps = try container.decodeIfPresent(Bool.self, forKey: .showHiddenApps) ?? fallback.showHiddenApps
-        hideAuxiliaryWindows = try container.decodeIfPresent(Bool.self, forKey: .hideAuxiliaryWindows) ?? fallback.hideAuxiliaryWindows
         showOtherSpaces = try container.decodeIfPresent(Bool.self, forKey: .showOtherSpaces) ?? fallback.showOtherSpaces
         sortMode = try container.decodeIfPresent(SortMode.self, forKey: .sortMode) ?? fallback.sortMode
         filterRules = try container.decodeIfPresent([FilterRule].self, forKey: .filterRules) ?? fallback.filterRules

@@ -154,10 +154,18 @@ final class SwitcherController {
         settingsWindow?.orderFrontRegardless()
     }
 
+    var isSettingsVisible: Bool {
+        settingsWindow?.isVisible == true
+    }
+
     private func restoreAccessoryPolicy() {
         changedActivationPolicy = false
-        guard SettingsStore.shared.settings.showInMenuBar else { return }
-        NSApp.setActivationPolicy(.accessory)
+        // 关闭设置后按 Dock 是否显示恢复激活策略。
+        if SettingsStore.shared.settings.showInDock {
+            NSApp.setActivationPolicy(.regular)
+        } else {
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
 
     // MARK: - 数据刷新
@@ -228,7 +236,10 @@ final class SwitcherController {
         guard model.items.indices.contains(index) else { return }
         let item = model.items[index]
         hidePanel()
-        WindowActions.activate(item)
+        // 等切换器面板完全收起后再激活目标，避免目标应用被仍处于 key 状态的窗口压制。
+        Task { @MainActor in
+            WindowActions.activate(item)
+        }
     }
 
     private func minimize(at index: Int) {
@@ -276,7 +287,7 @@ final class SwitcherController {
                 : metrics.thumbnailRowHeight
             let desired = chrome + CGFloat(max(rows, 1)) * baseRowHeight
             width = metrics.verticalPanelWidth
-            height = max(220, desired)
+            height = desired
         }
 
         width = min(width, visible.width - 60)

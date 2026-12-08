@@ -28,14 +28,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switcher.onSessionEnd = { [weak hotkey] in hotkey?.endSession() }
 
         statusBar = StatusBarController(switcher: switcher)
-        applyMenuBarVisibility()
+        // 以系统登录项的真实状态为准，避免与设置不一致。
+        SettingsStore.shared.settings.launchAtLogin = LaunchAtLogin.isEnabled
+        applyIconVisibility()
         settingsObserver = NotificationCenter.default.addObserver(
             forName: .appSettingsDidChange,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.applyMenuBarVisibility()
+                self?.applyIconVisibility()
             }
         }
         presentPermissionAlertIfNeeded()
@@ -48,18 +50,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// 关闭菜单栏图标后在 Dock 显示；点击 Dock 图标打开偏好设置，避免失去入口。
+    /// 重新打开 App（点击 Dock 图标或从访达启动）时直接进入偏好设置，避免没有窗口可用。
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        guard !SettingsStore.shared.settings.showInMenuBar else { return false }
         switcher?.showSettings()
         return false
     }
 
-    private func applyMenuBarVisibility() {
-        let show = SettingsStore.shared.settings.showInMenuBar
-        statusBar?.setVisible(show)
-        if !show {
+    private func applyIconVisibility() {
+        let settings = SettingsStore.shared.settings
+        statusBar?.setVisible(settings.showInMenuBar)
+        if settings.showInDock {
             NSApp.setActivationPolicy(.regular)
+        } else if switcher?.isSettingsVisible != true {
+            // 设置窗口打开时保持 regular，关闭时由 SwitcherController 恢复。
+            NSApp.setActivationPolicy(.accessory)
         }
     }
 
