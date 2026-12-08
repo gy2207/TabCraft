@@ -8,6 +8,11 @@ enum UpdateChecker {
         let assetName: String?
     }
 
+    struct ReleaseAsset: Equatable {
+        let name: String
+        let url: URL
+    }
+
     enum CheckError: LocalizedError {
         case notPublished
         case invalidResponse
@@ -35,6 +40,35 @@ enum UpdateChecker {
 
     static var currentVersion: String {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0"
+    }
+
+    static var currentArchitecture: String {
+#if arch(arm64)
+        return "arm64"
+#elseif arch(x86_64)
+        return "x86_64"
+#else
+        return "unknown"
+#endif
+    }
+
+    /// 双包发版时优先选与当前芯片匹配的 zip，其次选通用包，避免下错架构。
+    static func preferredAsset(
+        from assets: [ReleaseAsset],
+        architecture: String = currentArchitecture
+    ) -> ReleaseAsset? {
+        let zips = assets.filter { $0.name.lowercased().hasSuffix(".zip") }
+        let token = architecture.lowercased()
+        if let exact = zips.first(where: { $0.name.lowercased().contains(token) }) {
+            return exact
+        }
+        if let universal = zips.first(where: { $0.name.lowercased().contains("universal") }) {
+            return universal
+        }
+        return zips.first { asset in
+            let name = asset.name.lowercased()
+            return !name.contains("arm64") && !name.contains("x86_64") && !name.contains("universal") && !name.contains("intel")
+        }
     }
 
     static func fetchLatestRelease() async throws -> Release {
@@ -91,14 +125,13 @@ enum UpdateChecker {
         let version = payload.tagName.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
         guard let pageURL = URL(string: payload.htmlURL) else { throw CheckError.invalidResponse }
 
-        let assets = payload.assets
-        let asset = assets.first { $0.name.lowercased().hasSuffix(".zip") && $0.name.lowercased().contains("macos") }
-            ?? assets.first { $0.name.lowercased().hasSuffix(".zip") }
+        let candidates = payload.assets.map { ReleaseAsset(name: $0.name, url: $0.browserDownloadURL) }
+        let asset = preferredAsset(from: candidates)
 
         return Release(
             version: version,
             pageURL: pageURL,
-            downloadURL: asset?.browserDownloadURL,
+            downloadURL: asset?.url,
             assetName: asset?.name
         )
     }
@@ -138,7 +171,11 @@ enum UpdateChecker {
     }
 
     /// 从发行版网页解析版本与 zip 下载地址，用于 API 限流时的后备通道。
-    static func parseReleasePage(html: String, finalURL: URL) throws -> Release {
+    static func parseReleasePage(
+        html: String,
+        finalURL: URL,
+        architecture: String = currentArchitecture
+    ) throws -> Release {
         guard finalURL.path.contains("/releases/tag/") else { throw CheckError.invalidResponse }
         let tag = finalURL.lastPathComponent
         guard !tag.isEmpty else { throw CheckError.invalidResponse }
@@ -146,17 +183,21 @@ enum UpdateChecker {
 
         let pattern = #"/gy2207/TabCraft/releases/download/[^"']+?\.zip"#
         let text = html as NSString
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: html, range: NSRange(location: 0, length: text.length)) else {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else {
             throw CheckError.invalidResponse
         }
 
-        let path = text.substring(with: match.range)
-        guard let downloadURL = URL(string: "https://github.com" + path) else {
-            throw CheckError.invalidResponse
-        }
-        let assetName = downloadURL.lastPathComponent.removingPercentEncoding ?? downloadURL.lastPathComponent
-        return Release(version: version, pageURL: finalURL, downloadURL: downloadURL, assetName: assetName)
+        let assets: [ReleaseAsset] = regex
+            .matches(in: html, range: NSRange(location: 0, length: text.length))
+            .compactMap { match in
+                let path = text.substring(with: match.range)
+                guard let url = URL(string: "https://github.com" + path) else { return nil }
+                let name = url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
+                return ReleaseAsset(name: name, url: url)
+            }
+
+        let asset = preferredAsset(from: assets, architecture: architecture)
+        return Release(version: version, pageURL: finalURL, downloadURL: asset?.url, assetName: asset?.name)
     }
 
     static func download(_ release: Release) async throws -> URL {

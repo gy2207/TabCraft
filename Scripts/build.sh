@@ -16,8 +16,8 @@ ditto build/Build/Products/Debug/TabCraft.app build/TabCraft.app
 # 每次重新编译都会让已授予的辅助功能/屏幕录制权限失效；改为仅按 bundle id 判定后，
 # 重新编译不需要重新授权。
 codesign --force --sign - \
-  --identifier com.guoyu.windowswitcher \
-  --requirements '=designated => identifier "com.guoyu.windowswitcher"' \
+  --identifier com.izbagk.tabcraft \
+  --requirements '=designated => identifier "com.izbagk.tabcraft"' \
   build/TabCraft.app
 
 echo "Built: $(pwd)/build/TabCraft.app"

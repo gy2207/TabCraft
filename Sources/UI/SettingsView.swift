@@ -606,7 +606,7 @@ struct SettingsView: View {
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
-            Text("macOS 26+ 原生窗口切换器 · 纵向窗口列表 · 液态 / 毛玻璃外观")
+            Text("macOS 14+ 原生窗口切换器 · 纵向窗口列表 · 液态 / 毛玻璃外观")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
 

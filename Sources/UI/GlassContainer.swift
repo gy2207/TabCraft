@@ -32,7 +32,7 @@ struct GlassContainer<Content: View>: NSViewRepresentable {
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
 
-        if kind == .liquid {
+        if kind == .liquid, #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: .zero)
             glass.cornerRadius = cornerRadius
             glass.style = liquidClear ? .clear : .regular
@@ -82,7 +82,8 @@ struct GlassContainer<Content: View>: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
-        if let glass = nsView.subviews.compactMap({ $0 as? NSGlassEffectView }).first {
+        if #available(macOS 26.0, *),
+           let glass = nsView.subviews.compactMap({ $0 as? NSGlassEffectView }).first {
             glass.cornerRadius = cornerRadius
             glass.style = liquidClear ? .clear : .regular
             glass.tintColor = tint

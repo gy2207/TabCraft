@@ -1,6 +1,6 @@
 # TabCraft
 
-TabCraft 是一款面向 macOS 26 的原生级窗口切换器。它补足了系统 ⌘Tab 的不足：可以纵向排列、按窗口而不是按应用切换、显示窗口缩略图，并提供液态玻璃外观与完整的自定义快捷键。
+TabCraft 是一款面向 macOS 14+ 的原生级窗口切换器。它补足了系统 ⌘Tab 的不足：可以纵向排列、按窗口而不是按应用切换、显示窗口缩略图，并提供液态玻璃外观与完整的自定义快捷键。
 
 ![TabCraft 图标](Resources/AppIcon.icns)
 
@@ -17,7 +17,7 @@ TabCraft 是一款面向 macOS 26 的原生级窗口切换器。它补足了系�
 
 ### 外观
 
-- **液态玻璃 / 毛玻璃**：基于 macOS 26 的 `NSGlassEffectView` 与 `NSVisualEffectView`，可切换 Clear 液态样式。
+- **液态玻璃 / 毛玻璃**：macOS 26 上使用 `NSGlassEffectView`，macOS 14–15 自动回退到 `NSVisualEffectView`。
 - **色调**：无、海蓝、薄紫、石墨。
 - **焦点样式**：浅色玻璃与颜色更深的深色玻璃，适配桌面背景。
 - **圆角可调**：横向图标条使用大圆角椭圆矩形造型。
@@ -45,7 +45,8 @@ TabCraft 是一款面向 macOS 26 的原生级窗口切换器。它补足了系�
 
 ## 系统要求
 
-- macOS 26.0 及以上
+- macOS 14.0 及以上
+- Apple 芯片或 Intel 芯片（分别提供 arm64 / x86_64 安装包）
 - 辅助功能权限：读取窗口信息并激活窗口
 - 屏幕录制权限：生成窗口缩略图
 
@@ -53,7 +54,12 @@ TabCraft 是一款面向 macOS 26 的原生级窗口切换器。它补足了系�
 
 ## 下载安装
 
-从 [GitHub Releases](https://github.com/gy2207/TabCraft/releases) 下载 `TabCraft-1.0.0-macOS.zip`，解压后将 `TabCraft.app` 拖入「应用程序」。
+从 [GitHub Releases](https://github.com/gy2207/TabCraft/releases) 按芯片下载对应安装包，解压后将 `TabCraft.app` 拖入「应用程序」：
+
+- Apple 芯片：`TabCraft-<版本>-macOS-arm64.zip`
+- Intel 芯片：`TabCraft-<版本>-macOS-x86_64.zip`
+
+应用内「检查更新」会自动选择与当前芯片匹配的安装包。
 
 本项目使用 ad-hoc 签名，未经过 Apple 公证。首次打开如被系统拦截，请到「系统设置 → 隐私与安全性」点击「仍要打开」；也可以在终端移除隔离标记后再打开：
 
@@ -78,6 +84,14 @@ xcodebuild -project TabCraft.xcodeproj -scheme TabCraft \
 brew install xcodegen
 ./Scripts/build.sh
 ```
+
+发布双架构安装包：
+
+```bash
+./Scripts/package.sh
+```
+
+脚本会在 `dist/` 下生成 `TabCraft-<版本>-macOS-arm64.zip` 与 `TabCraft-<版本>-macOS-x86_64.zip`，并校验各自架构与签名。
 
 构建产物位于 `build/TabCraft.app`。脚本会使用稳定的 designated requirement 重新签名，重新编译不会导致已授予的系统权限失效。
 
