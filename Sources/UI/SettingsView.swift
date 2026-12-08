@@ -614,7 +614,7 @@ struct SettingsView: View {
                 Button("检查更新") {
                     Task { await checkForUpdates() }
                 }
-                .disabled(updateStatus == .checking)
+                .disabled(isUpdating)
 
                 if updateStatus == .checking {
                     ProgressView()
@@ -642,16 +642,65 @@ struct SettingsView: View {
                 Text("发现新版本 \(release.version)")
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
+
+                if release.downloadURL != nil {
+                    Button("下载并安装") {
+                        Task { await downloadAndInstall(release) }
+                    }
+                    .buttonStyle(.link)
+                }
+
                 Button("前往下载") {
                     NSWorkspace.shared.open(release.pageURL)
                 }
                 .buttonStyle(.link)
+            }
+        case .downloading(let release):
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在下载 \(release.version)…")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+        case .installing:
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在安装，应用即将重启…")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
             }
         case .failed(let message):
             Text(message)
                 .font(.system(size: 10))
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var isUpdating: Bool {
+        switch updateStatus {
+        case .checking, .downloading, .installing:
+            return true
+        default:
+            return false
+        }
+    }
+
+    @MainActor
+    private func downloadAndInstall(_ release: UpdateChecker.Release) async {
+        updateStatus = .downloading(release)
+        do {
+            let zipURL = try await UpdateChecker.download(release)
+            try UpdateChecker.installDownloadedUpdate(zipURL: zipURL)
+            updateStatus = .installing
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            NSApp.terminate(nil)
+        } catch let error as UpdateChecker.CheckError {
+            updateStatus = .failed(error.errorDescription ?? "安装更新失败")
+        } catch {
+            updateStatus = .failed("安装更新失败：\(error.localizedDescription)")
         }
     }
 
@@ -678,6 +727,8 @@ private enum UpdateStatus: Equatable {
     case checking
     case upToDate
     case available(UpdateChecker.Release)
+    case downloading(UpdateChecker.Release)
+    case installing
     case failed(String)
 }
 
