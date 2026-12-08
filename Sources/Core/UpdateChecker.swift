@@ -11,6 +11,7 @@ enum UpdateChecker {
     enum CheckError: LocalizedError {
         case notPublished
         case invalidResponse
+        case rateLimited
         case noAsset
         case downloadFailed
         case installFailed
@@ -20,6 +21,7 @@ enum UpdateChecker {
             switch self {
             case .notPublished: return "暂无公开更新源（仓库未公开）"
             case .invalidResponse: return "更新信息格式不正确"
+            case .rateLimited: return "GitHub 接口访问受限，请稍后再试"
             case .noAsset: return "该发行版没有可用的安装包"
             case .downloadFailed: return "下载安装包失败"
             case .installFailed: return "解压或替换应用失败"
@@ -36,6 +38,19 @@ enum UpdateChecker {
     }
 
     static func fetchLatestRelease() async throws -> Release {
+        do {
+            return try await fetchFromAPI()
+        } catch CheckError.rateLimited {
+            // 未登录请求 GitHub API 每小时只有 60 次，超限时改用发行版网页。
+            do {
+                return try await fetchFromHTML()
+            } catch {
+                throw CheckError.rateLimited
+            }
+        }
+    }
+
+    private static func fetchFromAPI() async throws -> Release {
         guard let url = URL(string: latestReleaseURL) else {
             throw CheckError.invalidResponse
         }
@@ -47,6 +62,7 @@ enum UpdateChecker {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw CheckError.invalidResponse }
         if http.statusCode == 404 { throw CheckError.notPublished }
+        if http.statusCode == 403 || http.statusCode == 429 { throw CheckError.rateLimited }
         guard http.statusCode == 200 else { throw CheckError.invalidResponse }
 
         struct Payload: Decodable {
@@ -85,6 +101,62 @@ enum UpdateChecker {
             downloadURL: asset?.browserDownloadURL,
             assetName: asset?.name
         )
+    }
+
+    private static func fetchFromHTML() async throws -> Release {
+        guard let latestURL = URL(string: "https://github.com/\(repository)/releases/latest") else {
+            throw CheckError.invalidResponse
+        }
+
+        var latestRequest = URLRequest(url: latestURL)
+        latestRequest.timeoutInterval = 15
+
+        let (_, response) = try await URLSession.shared.data(for: latestRequest)
+        guard let http = response as? HTTPURLResponse,
+              http.statusCode == 200,
+              let tagURL = http.url,
+              tagURL.path.contains("/releases/tag/") else {
+            throw CheckError.invalidResponse
+        }
+
+        let tag = tagURL.lastPathComponent
+        guard !tag.isEmpty else { throw CheckError.invalidResponse }
+        let encodedTag = tag.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? tag
+        // 发行版页面的附件列表由独立端点异步加载。
+        guard let assetsURL = URL(string: "https://github.com/\(repository)/releases/expanded_assets/\(encodedTag)") else {
+            throw CheckError.invalidResponse
+        }
+
+        var assetsRequest = URLRequest(url: assetsURL)
+        assetsRequest.timeoutInterval = 15
+        let (assetsData, assetsResponse) = try await URLSession.shared.data(for: assetsRequest)
+        guard let assetsHTTP = assetsResponse as? HTTPURLResponse, assetsHTTP.statusCode == 200 else {
+            throw CheckError.invalidResponse
+        }
+
+        return try parseReleasePage(html: String(decoding: assetsData, as: UTF8.self), finalURL: tagURL)
+    }
+
+    /// 从发行版网页解析版本与 zip 下载地址，用于 API 限流时的后备通道。
+    static func parseReleasePage(html: String, finalURL: URL) throws -> Release {
+        guard finalURL.path.contains("/releases/tag/") else { throw CheckError.invalidResponse }
+        let tag = finalURL.lastPathComponent
+        guard !tag.isEmpty else { throw CheckError.invalidResponse }
+        let version = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+
+        let pattern = #"/gy2207/TabCraft/releases/download/[^"']+?\.zip"#
+        let text = html as NSString
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: html, range: NSRange(location: 0, length: text.length)) else {
+            throw CheckError.invalidResponse
+        }
+
+        let path = text.substring(with: match.range)
+        guard let downloadURL = URL(string: "https://github.com" + path) else {
+            throw CheckError.invalidResponse
+        }
+        let assetName = downloadURL.lastPathComponent.removingPercentEncoding ?? downloadURL.lastPathComponent
+        return Release(version: version, pageURL: finalURL, downloadURL: downloadURL, assetName: assetName)
     }
 
     static func download(_ release: Release) async throws -> URL {
