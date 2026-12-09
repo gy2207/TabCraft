@@ -172,14 +172,28 @@ struct SettingsView: View {
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
 
-            Picker("显示大小", selection: $store.settings.displayScale) {
-                ForEach(DisplayScale.allCases) { scale in
-                    Text(scale.title).tag(scale)
+            HStack(spacing: 12) {
+                Text("显示大小")
+                Slider(
+                    value: Binding(
+                        get: { Double(store.settings.displayScalePercent) },
+                        set: { store.settings.displayScalePercent = Int($0.rounded()) }
+                    ),
+                    in: 70...150,
+                    step: 5
+                )
+                Text("\(store.settings.displayScalePercent)%")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .frame(width: 44, alignment: .trailing)
+                Button("重置") {
+                    store.settings.displayScalePercent = 100
                 }
+                .buttonStyle(.link)
+                .disabled(store.settings.displayScalePercent == 100)
             }
-            .pickerStyle(.segmented)
 
-            Text("横向和纵向都根据窗口数量自动适配；图标和文字随显示大小变化。")
+            Text("横向和纵向都根据窗口数量自动适配；百分比同时影响图标、文字和面板尺寸。")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
         }
@@ -433,7 +447,37 @@ struct SettingsView: View {
 
     private var hotkeySection: some View {
         Section("快捷键") {
+            Text("主快捷键")
+                .font(.system(size: 11, weight: .semibold))
             HotkeyRecorderView(combo: $store.settings.hotkey)
+            Picker("呼出范围", selection: $store.settings.hotkeyScope) {
+                ForEach(ListScope.allCases) { scope in
+                    Text(scope.title).tag(scope)
+                }
+            }
+
+            Divider()
+
+            Toggle("启用第二快捷键", isOn: $store.settings.secondaryHotkeyEnabled)
+            if store.settings.secondaryHotkeyEnabled {
+                Text("第二快捷键")
+                    .font(.system(size: 11, weight: .semibold))
+                HotkeyRecorderView(
+                    combo: $store.settings.secondaryHotkey,
+                    defaultCombo: .rightCommandTab
+                )
+                Picker("呼出范围", selection: $store.settings.secondaryScope) {
+                    ForEach(ListScope.allCases) { scope in
+                        Text(scope.title).tag(scope)
+                    }
+                }
+                Text("默认左 ⌘Tab 显示全部窗口，右 ⌘Tab 只显示指示灯亮的窗口（未被 ⌘M 最小化、未被 ⌘H 隐藏）。两个快捷键和各自的范围都可以更改。")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider()
 
             ReverseKeyRecorderView(
                 keyCode: $store.settings.reverseKeyCode,
@@ -454,7 +498,7 @@ struct SettingsView: View {
                 )
             )
 
-            Text("开启后会自动把快捷键改为 ⌘Tab，并关闭系统自带切换器；需要重启 Dock 或重新登录 macOS 才能生效。接管期间请保持本 App 运行。")
+            Text("开启后会自动把主快捷键改为左 ⌘Tab，并关闭系统自带切换器；需要重启 Dock 或重新登录 macOS 才能生效。接管期间请保持本 App 运行。")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -486,11 +530,7 @@ struct SettingsView: View {
         takeoverEnabled = enabled
 
         if enabled {
-            store.settings.hotkey = HotkeyCombo(
-                keyCode: 48,
-                modifiers: NSEvent.ModifierFlags.command.rawValue,
-                keyLabel: "Tab"
-            )
+            store.settings.hotkey = .leftCommandTab
         } else if store.settings.hotkey.isCommandTab {
             store.settings.hotkey = .default
         }
@@ -519,6 +559,12 @@ struct SettingsView: View {
             Toggle("显示最小化窗口", isOn: $store.settings.showMinimized)
             Toggle("显示已隐藏的应用窗口", isOn: $store.settings.showHiddenApps)
             Toggle("显示其它 Space 的窗口", isOn: $store.settings.showOtherSpaces)
+            Toggle("显示前台指示灯", isOn: $store.settings.showFrontmostIndicator)
+
+            Text("在未被 ⌘M 最小化、也未被 ⌘H 隐藏的窗口上显示一个小圆点，类似 Dock 的运行指示灯。")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             Toggle("显示在菜单栏", isOn: $store.settings.showInMenuBar)
             Toggle("显示在 Dock", isOn: $store.settings.showInDock)

@@ -15,23 +15,48 @@ enum WindowActions {
 
         guard let app = item.app else { return }
 
+        app.unhide()
+
         switch AppCompatibility.activationStrategy(hasAXElement: item.axElement != nil) {
         case .accessibility:
             guard let element = item.axElement else { return }
+            // 先恢复最小化窗口，否则后续设置焦点会被系统忽略。
             AXBridge.setBool(element, kAXMinimizedAttribute as CFString, false)
-            app.unhide()
             app.activate(options: [.activateAllWindows])
-            AXBridge.setBool(element, kAXMainAttribute as CFString, true)
-            AXBridge.setBool(element, kAXFocusedAttribute as CFString, true)
-            AXBridge.raise(element)
+            focus(element, on: app)
 
         case .dockItem:
             // 拿不到 AX 窗口的应用（如微信）：unhide 后模拟点击 Dock 图标，
             // 由 Dock 完成最小化恢复与跨 Space / 跨显示器切换，与用户点击 Dock 行为一致。
-            app.unhide()
             app.activate(options: [.activateAllWindows])
             _ = pressDockItem(for: app)
         }
+
+        // 激活由系统异步完成：稍后再确认前台应用与焦点窗口，
+        // 避免切换后焦点仍停留在切换器或上一个应用上。
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(80))
+            ensureFrontmost(app)
+            if let element = item.axElement {
+                focus(element, on: app)
+            }
+        }
+    }
+
+    /// 把焦点交给指定窗口：优先设置应用级焦点窗口，再补主窗口 / 焦点 / 置顶。
+    private static func focus(_ window: AXUIElement, on app: NSRunningApplication) {
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, window)
+        AXBridge.setBool(window, kAXMainAttribute as CFString, true)
+        AXBridge.setBool(window, kAXFocusedAttribute as CFString, true)
+        AXBridge.raise(window)
+    }
+
+    /// 系统有时会忽略第一次激活请求，这里补一次，确保目标应用真的到前台。
+    private static func ensureFrontmost(_ app: NSRunningApplication) {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier else { return }
+        app.unhide()
+        app.activate(options: [.activateAllWindows])
     }
 
     /// 通过 Dock 的辅助功能项模拟点击应用图标，用于没有 AX 窗口的应用。

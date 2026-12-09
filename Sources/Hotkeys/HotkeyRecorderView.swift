@@ -3,6 +3,7 @@ import AppKit
 
 struct HotkeyRecorderView: View {
     @Binding var combo: HotkeyCombo
+    var defaultCombo: HotkeyCombo = .default
     @State private var isRecording = false
     @State private var monitor: Any?
 
@@ -25,10 +26,20 @@ struct HotkeyRecorderView: View {
                 .buttonStyle(.bordered)
 
                 Button("恢复默认") {
-                    combo = .default
+                    combo = defaultCombo
                 }
                 .buttonStyle(.link)
                 .disabled(isRecording)
+            }
+
+            if combo.modifierFlags.contains(.command) {
+                Picker("Command 键", selection: $combo.commandSide) {
+                    Text("左右都触发").tag(CommandSide.any)
+                    Text("仅左 ⌘").tag(CommandSide.left)
+                    Text("仅右 ⌘").tag(CommandSide.right)
+                }
+                .pickerStyle(.menu)
+                .font(.system(size: 11))
             }
 
             if combo.isCommandTab && !SystemCmdTabTakeover.isDisabled() {
@@ -46,28 +57,34 @@ struct HotkeyRecorderView: View {
     private func startRecording() {
         stopRecording()
         isRecording = true
+        // 录制期间由全局事件点击接管：带修饰键的按键交给录制器并吞掉，
+        // 这样 ⌘+任意键都不会再触发系统切换器或应用菜单动作。
+        GlobalHotkeyMonitor.isRecordingHotkey = true
+        GlobalHotkeyMonitor.recordingKeyHandler = { keyCode, modifiers, side, characters in
+            let flags = NSEvent.ModifierFlags(rawValue: modifiers)
+            guard !flags.isEmpty else { return }
+            combo = HotkeyCombo(
+                keyCode: keyCode,
+                modifiers: modifiers,
+                keyLabel: KeyLabel.text(for: keyCode, characters: characters),
+                commandSide: side
+            )
+            stopRecording()
+        }
+        // 事件点击只接管带修饰键的按键，Esc 取消仍由本地监听处理。
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
             if event.keyCode == 53 {
                 stopRecording()
                 return nil
             }
-            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            guard !flags.isEmpty else {
-                NSSound.beep()
-                return nil
-            }
-            combo = HotkeyCombo(
-                keyCode: event.keyCode,
-                modifiers: flags.rawValue,
-                keyLabel: KeyLabel.text(for: event.keyCode, characters: event.charactersIgnoringModifiers)
-            )
-            stopRecording()
-            return nil
+            return event
         }
     }
 
     private func stopRecording() {
         isRecording = false
+        GlobalHotkeyMonitor.isRecordingHotkey = false
+        GlobalHotkeyMonitor.recordingKeyHandler = nil
         if let monitor {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil

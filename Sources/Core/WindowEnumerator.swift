@@ -1,10 +1,8 @@
 import AppKit
-import ScreenCaptureKit
 import ApplicationServices
 
 struct EnumerationResult {
     let items: [WindowItem]
-    let windows: [CGWindowID: SCWindow]
 }
 
 @MainActor
@@ -21,7 +19,15 @@ final class WindowEnumerator {
         "com.apple.wallpaper.agent"
     ]
 
-    private struct AXWindowRecord {
+    private struct CGWindowInfo {
+        let id: CGWindowID
+        let pid: pid_t
+        let title: String
+        let frame: CGRect
+        let isOnScreen: Bool
+    }
+
+    private struct AXWindowRecord: @unchecked Sendable {
         let element: AXUIElement
         let windowID: CGWindowID?
         let title: String
@@ -30,40 +36,41 @@ final class WindowEnumerator {
         let isMinimized: Bool
     }
 
+    private var cachedItems: [WindowItem] = []
+    private var cachedAt: Date?
+
+    /// 最近一次枚举结果，用于下次唤起时先渲染，再后台校准。
+    func recentItems(maxAge: TimeInterval = 60) -> [WindowItem]? {
+        guard let cachedAt, Date().timeIntervalSince(cachedAt) <= maxAge, !cachedItems.isEmpty else { return nil }
+        return cachedItems
+    }
+
     func enumerate() async -> EnumerationResult {
+        let settings = SettingsStore.shared.settings
         let usableApplications = regularApplications()
         let applicationByPID = Dictionary(uniqueKeysWithValues: usableApplications.map { ($0.processIdentifier, $0) })
 
-        var shareableWindows: [SCWindow] = []
-        var windowsByID: [CGWindowID: SCWindow] = [:]
-        let settings = SettingsStore.shared.settings
-        // 仅图标模式不需要缩略图，未授权屏幕录制时直接走 AX，避免弹出授权框。
-        let canUseScreenCapture = settings.displayStyle == .thumbnail || CGPreflightScreenCaptureAccess()
-        var sckAvailable = false
-
-        if canUseScreenCapture,
-           let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) {
-            sckAvailable = true
-            for window in content.windows {
-                guard window.windowLayer == 0, window.windowID != 0 else { continue }
-                guard window.frame.width >= 80, window.frame.height >= 40 else { continue }
-                guard let owner = window.owningApplication else { continue }
-                if owner.processID == getpid(), (window.title ?? "").isEmpty { continue }
-                guard !excludedBundleIDs.contains(owner.bundleIdentifier) else { continue }
-                guard applicationByPID[owner.processID] != nil else { continue }
-
-                shareableWindows.append(window)
-                windowsByID[window.windowID] = window
-            }
+        // CGWindowList 是本地 WindowServer 查询，不需要 ScreenCaptureKit 冷启动，列表可以立即出来。
+        var surfaces: [CGWindowInfo] = []
+        for window in cgWindows() {
+            guard let application = applicationByPID[window.pid] else { continue }
+            if window.pid == getpid(), window.title.isEmpty { continue }
+            guard !excludedBundleIDs.contains(application.bundleIdentifier ?? "") else { continue }
+            surfaces.append(window)
         }
+        let surfacesByID = Dictionary(uniqueKeysWithValues: surfaces.map { ($0.id, $0) })
+        let surfacesAvailable = !surfaces.isEmpty
 
-        let axRecordsByPID = axWindowsByPID(for: usableApplications)
+        // 辅助功能查询放到后台并发执行，避免阻塞主线程；只查有真实窗口的应用。
+        let axCandidatePIDs = Array(Set(surfaces.map { $0.pid }))
+        let axResult = await Self.fetchAXRecords(pids: axCandidatePIDs)
+        let axRecordsByPID = axResult.records
 
         // 按应用探测窗口能力：AX 能映射到真实窗口的应用视为 AX 可信，否则为不透明应用。
         let capabilitiesByPID: [pid_t: AppWindowCapability] = axRecordsByPID.reduce(into: [:]) { result, entry in
             let hasMapped = entry.value.contains { record in
                 guard let id = record.windowID else { return false }
-                return windowsByID[id] != nil
+                return surfacesByID[id] != nil
             }
             result[entry.key] = AppWindowCapability(hasMappedAXWindow: hasMapped)
         }
@@ -71,19 +78,41 @@ final class WindowEnumerator {
         var itemsByPID: [pid_t: [WindowItem]] = [:]
         var representedFingerprints = Set<String>()
 
-        // 1) ScreenCaptureKit 提供的窗口（包含其它 Space）。
-        for window in shareableWindows {
-            guard let owner = window.owningApplication else { continue }
-            let pid = owner.processID
-            guard let application = applicationByPID[pid] else { continue }
+        // 1) CGWindowList 提供的窗口（包含其它 Space）。
+        for window in surfaces {
+            guard let application = applicationByPID[window.pid] else { continue }
 
-            let record = axRecordsByPID[pid]?.first(where: {
-                if let id = $0.windowID { return id == window.windowID }
-                guard let frame = $0.frame else { return false }
-                return fingerprint(pid: pid, title: $0.title, frame: frame) == fingerprint(pid: pid, title: window.title ?? "", frame: window.frame)
-            })
+            // AX 明确返回没有窗口时，WindowServer 里残留的离屏条目是 ⌘W 关闭后的幽灵窗口，直接丢弃。
+            // 被 ⌘H 隐藏的应用本身就会返回空窗口列表，不能据此误删它的窗口。
+            if !window.isOnScreen, !application.isHidden, axResult.emptyPIDs.contains(window.pid) {
+                continue
+            }
 
-            let capability = capabilitiesByPID[pid] ?? .screenCaptureOnly
+            let records = axRecordsByPID[window.pid] ?? []
+            var record = records.first { $0.windowID == window.id }
+            if record == nil {
+                // AX 窗口 ID 缺失时用标题 + 帧指纹匹配；仍匹配不上再退一步用唯一标题兜底，
+                // 最小化窗口常常拿不到 window ID，只保留离屏分支会让「最小化」被误判成普通窗口。
+                let cgTitle = window.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                record = records.first { candidate in
+                    guard let frame = candidate.frame else { return false }
+                    return fingerprint(pid: window.pid, title: candidate.title, frame: frame)
+                        == fingerprint(pid: window.pid, title: window.title, frame: window.frame)
+                }
+                if record == nil, !cgTitle.isEmpty {
+                    let sameTitle = records.filter { $0.title == cgTitle }
+                    if sameTitle.count == 1 { record = sameTitle[0] }
+                }
+            }
+
+            // 应用被系统隐藏时 AX 往往返回空窗口列表，只能靠 CG 离屏条目兜底；
+            // 此时用更严格的尺寸排除保存面板附件之类的辅助窗口（如 684×64 的条状面板）。
+            if !window.isOnScreen, application.isHidden, record == nil,
+               window.frame.width < 200 || window.frame.height < 100 {
+                continue
+            }
+
+            let capability = capabilitiesByPID[window.pid] ?? .screenCaptureOnly
             if AppCompatibility.isHiddenAuxiliaryWindow(
                 capability: capability,
                 hasAXRecord: record != nil,
@@ -92,25 +121,25 @@ final class WindowEnumerator {
                 continue
             }
 
-            let sckTitle = (window.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let title = sckTitle.isEmpty ? (record?.title ?? "") : sckTitle
+            let cgTitle = window.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = cgTitle.isEmpty ? (record?.title ?? "") : cgTitle
 
             // 无标题窗口只有在能对应到正常层的 AX 标准窗口或对话框时才保留，避免列出工具面板与浮层。
             if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                !AppCompatibility.keepsUntitledWindow(
                    hasAXRecord: record != nil,
                    subrole: record?.subrole,
-                   windowLayer: window.windowLayer
+                   windowLayer: 0
                ) {
                 continue
             }
 
             let item = WindowItem(
-                id: "\(pid)-\(window.windowID)",
-                windowID: window.windowID,
-                pid: pid,
+                id: "\(window.pid)-\(window.id)",
+                windowID: window.id,
+                pid: window.pid,
                 title: title,
-                appName: application.localizedName ?? owner.applicationName,
+                appName: application.localizedName ?? "未知应用",
                 appIcon: application.icon,
                 frame: window.frame,
                 isOnScreen: window.isOnScreen,
@@ -129,20 +158,20 @@ final class WindowEnumerator {
                 }
             }
 
-            itemsByPID[pid, default: []].append(item)
-            representedFingerprints.insert(fingerprint(pid: pid, title: title, frame: window.frame))
+            itemsByPID[window.pid, default: []].append(item)
+            representedFingerprints.insert(fingerprint(pid: window.pid, title: title, frame: window.frame))
         }
 
-        // 2) AX 补充：最小化窗口或 SCK 未返回的窗口。
+        // 2) AX 补充：最小化窗口或 CGWindowList 未返回的窗口。
         for (pid, records) in axRecordsByPID {
             guard let application = applicationByPID[pid] else { continue }
             for record in records {
-                if let id = record.windowID, windowsByID[id] != nil { continue }
+                if let id = record.windowID, surfacesByID[id] != nil { continue }
                 if record.isMinimized {
                     if !settings.showMinimized { continue }
                 } else {
                     if application.isHidden && !settings.showHiddenApps { continue }
-                    if sckAvailable && !settings.showOtherSpaces { continue }
+                    if surfacesAvailable && !settings.showOtherSpaces { continue }
                 }
 
                 let title = record.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -169,7 +198,7 @@ final class WindowEnumerator {
                     appName: application.localizedName ?? "未知应用",
                     appIcon: application.icon,
                     frame: frame,
-                    isOnScreen: sckAvailable ? false : !record.isMinimized,
+                    isOnScreen: surfacesAvailable ? false : !record.isMinimized,
                     isMinimized: record.isMinimized,
                     axElement: record.element,
                     app: application
@@ -201,6 +230,29 @@ final class WindowEnumerator {
             }
         }
 
+        // 2.6) 仍在运行但已经没有任何窗口的应用：保留一条应用级条目。
+        // 否则 ⌘W 关闭最后一个窗口后，该应用会从列表里彻底消失，无法再切回。
+        for application in usableApplications
+        where application.processIdentifier != getpid() && itemsByPID[application.processIdentifier] == nil {
+            let pid = application.processIdentifier
+            itemsByPID[pid] = [
+                WindowItem(
+                    id: "app-\(pid)",
+                    windowID: syntheticWindowID(pid: pid),
+                    pid: pid,
+                    title: "",
+                    appName: application.localizedName ?? "未知应用",
+                    appIcon: application.icon,
+                    frame: .zero,
+                    isOnScreen: false,
+                    isMinimized: false,
+                    axElement: nil,
+                    app: application,
+                    isAppOnly: true
+                )
+            ]
+        }
+
         // 3) 按应用 MRU / 名称排序。
         let appOrder: [pid_t]
         if settings.sortMode == .name {
@@ -208,7 +260,14 @@ final class WindowEnumerator {
                 appName(for: $0, applications: applicationByPID) < appName(for: $1, applications: applicationByPID)
             }
         } else {
-            appOrder = itemsByPID.keys.sorted { AppMRUTracker.shared.rank(of: $0) < AppMRUTracker.shared.rank(of: $1) }
+            appOrder = itemsByPID.keys.sorted {
+                let left = AppMRUTracker.shared.rank(of: $0)
+                let right = AppMRUTracker.shared.rank(of: $1)
+                if left != right { return left < right }
+                // 从未激活过的应用 rank 相同，用名称兜底，避免列表顺序每次抖动。
+                return appName(for: $0, applications: applicationByPID)
+                    < appName(for: $1, applications: applicationByPID)
+            }
         }
 
         var items: [WindowItem] = []
@@ -250,12 +309,41 @@ final class WindowEnumerator {
                     isOnScreen: representative.isOnScreen,
                     isMinimized: representative.isMinimized,
                     axElement: representative.axElement,
-                    app: representative.app
+                    app: representative.app,
+                    isAppOnly: representative.isAppOnly
                 )
             }
         }
 
-        return EnumerationResult(items: items, windows: windowsByID)
+        cachedItems = items
+        cachedAt = Date()
+        return EnumerationResult(items: items)
+    }
+
+    private func cgWindows() -> [CGWindowInfo] {
+        guard let list = CGWindowListCopyWindowInfo(
+            [.optionAll, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]] else { return [] }
+
+        return list.compactMap { info in
+            guard let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value, id != 0 else { return nil }
+            guard let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue, layer == 0 else { return nil }
+            guard let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value else { return nil }
+            guard let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
+            guard frame.width >= 80, frame.height >= 40 else { return nil }
+            let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
+            guard alpha > 0.01 else { return nil }
+
+            return CGWindowInfo(
+                id: id,
+                pid: pid,
+                title: (info[kCGWindowName as String] as? String) ?? "",
+                frame: frame,
+                isOnScreen: (info[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? false
+            )
+        }
     }
 
     private func regularApplications() -> [NSRunningApplication] {
@@ -265,39 +353,54 @@ final class WindowEnumerator {
         }
     }
 
-    private func axWindowsByPID(for applications: [NSRunningApplication]) -> [pid_t: [AXWindowRecord]] {
-        var result: [pid_t: [AXWindowRecord]] = [:]
-        for application in applications {
-            let pid = application.processIdentifier
-            let windows = AXBridge.windows(of: pid)
-            guard !windows.isEmpty else { continue }
-
-            var records: [AXWindowRecord] = []
-            for window in windows {
-                if let role = AXBridge.string(window, kAXRoleAttribute as CFString), role != kAXWindowRole as String {
-                    continue
+    private nonisolated static func fetchAXRecords(pids: [pid_t]) async -> (records: [pid_t: [AXWindowRecord]], emptyPIDs: Set<pid_t>) {
+        await withTaskGroup(of: (pid_t, [AXWindowRecord], Bool).self) { group in
+            for pid in pids {
+                group.addTask {
+                    let result = axRecords(for: pid)
+                    return (pid, result.records, result.isEmptySuccess)
                 }
-
-                let title = AXBridge.string(window, kAXTitleAttribute as CFString) ?? ""
-                let frame = AXBridge.frame(of: window)
-                if let frame, frame.width < 80 || frame.height < 40 { continue }
-
-                records.append(
-                    AXWindowRecord(
-                        element: window,
-                        windowID: AXBridge.windowID(of: window),
-                        title: title,
-                        subrole: AXBridge.string(window, kAXSubroleAttribute as CFString),
-                        frame: frame,
-                        isMinimized: AXBridge.bool(window, kAXMinimizedAttribute as CFString) ?? false
-                    )
-                )
             }
-            if !records.isEmpty {
-                result[pid] = records
+            var records: [pid_t: [AXWindowRecord]] = [:]
+            var emptyPIDs = Set<pid_t>()
+            for await (pid, value, isEmptySuccess) in group {
+                if !value.isEmpty {
+                    records[pid] = value
+                } else if isEmptySuccess {
+                    emptyPIDs.insert(pid)
+                }
             }
+            return (records, emptyPIDs)
         }
-        return result
+    }
+
+    private nonisolated static func axRecords(for pid: pid_t) -> (records: [AXWindowRecord], isEmptySuccess: Bool) {
+        let result = AXBridge.windowsWithStatus(of: pid)
+        let windows = result.windows
+        guard !windows.isEmpty else { return ([], result.succeeded) }
+
+        var records: [AXWindowRecord] = []
+        for window in windows {
+            if let role = AXBridge.string(window, kAXRoleAttribute as CFString), role != kAXWindowRole as String {
+                continue
+            }
+
+            let title = AXBridge.string(window, kAXTitleAttribute as CFString) ?? ""
+            let frame = AXBridge.frame(of: window)
+            if let frame, frame.width < 80 || frame.height < 40 { continue }
+
+            records.append(
+                AXWindowRecord(
+                    element: window,
+                    windowID: AXBridge.windowID(of: window),
+                    title: title,
+                    subrole: AXBridge.string(window, kAXSubroleAttribute as CFString),
+                    frame: frame,
+                    isMinimized: AXBridge.bool(window, kAXMinimizedAttribute as CFString) ?? false
+                )
+            )
+        }
+        return (records, false)
     }
 
     private func appName(for pid: pid_t, applications: [pid_t: NSRunningApplication]) -> String {

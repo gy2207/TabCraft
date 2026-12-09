@@ -5,10 +5,24 @@ import ScreenCaptureKit
 final class ThumbnailProvider {
     private var cache: [CGWindowID: NSImage] = [:]
     private var cacheOrder: [CGWindowID] = []
-    private let cacheLimit = 80
+    private var cacheBytes = 0
+    /// 按字节而不是张数限制缓存，避免高分辨率窗口把内存撑大。
+    private let byteLimit = 16 * 1024 * 1024
 
     func cached(_ windowID: CGWindowID) -> NSImage? {
         cache[windowID]
+    }
+
+    /// 缩略图仍然依赖 ScreenCaptureKit 的 SCWindow；只在需要缩略图时按需获取。
+    func shareableWindows() async -> [CGWindowID: SCWindow] {
+        guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else {
+            return [:]
+        }
+        var map: [CGWindowID: SCWindow] = [:]
+        for window in content.windows {
+            map[window.windowID] = window
+        }
+        return map
     }
 
     func capture(window: SCWindow, targetWidth: CGFloat) async -> NSImage? {
@@ -17,7 +31,10 @@ final class ThumbnailProvider {
 
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let configuration = SCStreamConfiguration()
-        let scale: CGFloat = 2
+        // 按窗口所在屏幕的实际缩放取像素，而不是固定 2x。
+        let scale = NSScreen.screens.first { $0.frame.intersects(frame) }?.backingScaleFactor
+            ?? NSScreen.main?.backingScaleFactor
+            ?? 2
         let pixelWidth = max(160, Int(targetWidth * scale))
         let aspect = frame.height / frame.width
         configuration.width = pixelWidth
@@ -38,12 +55,28 @@ final class ThumbnailProvider {
     }
 
     private func store(_ image: NSImage, for windowID: CGWindowID) {
-        cache[windowID] = image
-        cacheOrder.removeAll { $0 == windowID }
-        cacheOrder.append(windowID)
-        while cacheOrder.count > cacheLimit {
-            let evicted = cacheOrder.removeFirst()
-            cache.removeValue(forKey: evicted)
+        if let old = cache[windowID] {
+            cacheBytes -= estimatedBytes(old)
+            cacheOrder.removeAll { $0 == windowID }
         }
+
+        cache[windowID] = image
+        cacheOrder.append(windowID)
+        cacheBytes += estimatedBytes(image)
+
+        while cacheBytes > byteLimit, cacheOrder.count > 1 {
+            let evicted = cacheOrder.removeFirst()
+            if let old = cache.removeValue(forKey: evicted) {
+                cacheBytes -= estimatedBytes(old)
+            }
+        }
+    }
+
+    private func estimatedBytes(_ image: NSImage) -> Int {
+        let pixels = image.representations.map { $0.pixelsWide * $0.pixelsHigh }.max()
+        if let pixels, pixels > 0 {
+            return pixels * 4
+        }
+        return max(1, Int(image.size.width * image.size.height * 4))
     }
 }

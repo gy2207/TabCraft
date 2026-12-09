@@ -7,8 +7,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var switcher: SwitcherController?
     private var hotkey: GlobalHotkeyMonitor?
     private var settingsObserver: NSObjectProtocol?
+    private var activityToken: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 常驻后台的辅助工具会被 App Nap 降频，空闲一段时间后第一次唤起明显变慢。
+        activityToken = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiated,
+            reason: "保持切换器随时快速响应"
+        )
         NSApp.setActivationPolicy(.accessory)
         configureMainMenu()
         AppMRUTracker.shared.start()
@@ -19,7 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hotkey = GlobalHotkeyMonitor()
         self.hotkey = hotkey
 
-        hotkey.onBegin = { [weak self] backward in self?.switcher?.show(initialBackward: backward) }
+        hotkey.onBegin = { [weak self] backward, scope in
+            self?.switcher?.show(initialBackward: backward, scope: scope)
+        }
         hotkey.onAdvance = { [weak self] backward in self?.switcher?.moveSelection(backward: backward) }
         hotkey.onCommit = { [weak self] in self?.switcher?.commitSelection() }
         hotkey.onCancel = { [weak self] in self?.switcher?.cancel() }

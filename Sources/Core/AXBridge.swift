@@ -58,9 +58,14 @@ enum AXBridge {
         return CGRect(origin: point, size: size)
     }
 
-    static func windows(of pid: pid_t) -> [AXUIElement] {
+    /// 同时返回查询是否成功：成功但没有窗口，说明该应用当前确实没有窗口。
+    static func windowsWithStatus(of pid: pid_t) -> (windows: [AXUIElement], succeeded: Bool) {
         let application = AXUIElementCreateApplication(pid)
-        return elements(application, kAXWindowsAttribute as CFString)
+        // 单个应用无响应时不要把整次枚举拖住。
+        AXUIElementSetMessagingTimeout(application, 0.5)
+        var value: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value)
+        return ((value as? [AXUIElement]) ?? [], error == .success)
     }
 
     static func setBool(_ element: AXUIElement, _ name: CFString, _ value: Bool) {

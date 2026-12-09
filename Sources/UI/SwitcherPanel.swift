@@ -22,5 +22,6 @@ final class SwitcherPanel: NSPanel {
         animationBehavior = .none
         isMovable = false
         isMovableByWindowBackground = false
+        acceptsMouseMovedEvents = true
     }
 }

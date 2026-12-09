@@ -8,6 +8,8 @@ final class SwitcherModel {
     var thumbnails: [String: NSImage] = [:]
     var settings = AppSettings()
     var isLoading = true
+    /// 加载超过一小段时间才显示转圈，避免快速完成时闪烁。
+    var showsLoadingSpinner = false
 
     var onActivate: ((Int) -> Void)?
     var onMinimize: ((Int) -> Void)?

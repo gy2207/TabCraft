@@ -13,12 +13,19 @@ final class SwitcherController {
     private var currentWindows: [CGWindowID: SCWindow] = [:]
     private var refreshTask: Task<Void, Never>?
     private var thumbnailTask: Task<Void, Never>?
+    private var loadingIndicatorTask: Task<Void, Never>?
+    private var warmupTask: Task<Void, Never>?
     private var keyMonitor: Any?
     private var previousApplication: NSRunningApplication?
     private var settingsWindow: NSWindow?
+    private var settingsCloseObserver: NSObjectProtocol?
     private var resignObserver: NSObjectProtocol?
     private var changedActivationPolicy = false
     private var pendingInitialBackward = false
+    /// 本次会话的列表范围：主快捷键「全部」、第二快捷键「仅指示灯亮的」。
+    private var currentScope: ListScope = .all
+    /// 用户一旦用键盘移动过焦点，就不再补发悬停事件，避免把焦点抢回指针位置。
+    private var hoverNudgeSuspended = false
 
     var onSessionEnd: (() -> Void)?
 
@@ -43,25 +50,64 @@ final class SwitcherController {
                 self.hidePanel()
             }
         }
+
+        // 启动后预热一次，让第一次唤起也能命中缓存。
+        warmupTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard let self, !Task.isCancelled, !self.panel.isVisible else { return }
+            _ = await self.enumerator.enumerate()
+        }
     }
 
     // MARK: - 显示与隐藏
 
-    func show(initialBackward: Bool = false) {
+    func show(initialBackward: Bool = false, scope: ListScope = .all) {
         guard !panel.isVisible else { return }
+        warmupTask?.cancel()
+        warmupTask = nil
 
+        currentScope = scope
         pendingInitialBackward = initialBackward
+        hoverNudgeSuspended = false
         previousApplication = NSWorkspace.shared.frontmostApplication
         let settings = SettingsStore.shared.settings
         model.settings = settings
         model.items = []
         model.thumbnails = [:]
-        model.isLoading = true
-        model.selectedIndex = 0
 
-        positionPanel(rows: 6, settings: settings)
+        // 上次枚举结果足够新时直接渲染，省掉一次完整等待；随后仍会后台刷新校准。
+        let cachedItems = enumerator.recentItems().map { filtered($0, scope: scope) } ?? []
+        if !cachedItems.isEmpty {
+            model.items = cachedItems
+            model.isLoading = false
+            model.showsLoadingSpinner = false
+            model.selectedIndex = pendingInitialBackward ? max(cachedItems.count - 1, 0) : (cachedItems.count > 1 ? 1 : 0)
+            for item in cachedItems {
+                if let image = thumbnails.cached(item.windowID) {
+                    model.thumbnails[item.id] = image
+                }
+            }
+            loadingIndicatorTask?.cancel()
+            loadingIndicatorTask = nil
+        } else {
+            model.isLoading = true
+            model.showsLoadingSpinner = false
+            model.selectedIndex = 0
+
+            // CGWindowList 列表通常几毫秒就回来，转圈延迟显示，避免闪一下。
+            loadingIndicatorTask?.cancel()
+            loadingIndicatorTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(150))
+                guard let self, !Task.isCancelled, self.model.isLoading else { return }
+                self.model.showsLoadingSpinner = true
+            }
+        }
+
+        positionPanel(rows: model.items.count > 0 ? model.items.count : 6, settings: settings)
         panel.alphaValue = 0
-        NSApp.activate()
+        // 必须强制激活：协作式 activate() 在后台常驻 App 上可能被忽略，
+        // 面板拿不到 key window 状态时 SwiftUI 的 onHover 永远不会触发。
+        NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
         NSAnimationContext.runAnimationGroup { context in
@@ -69,9 +115,41 @@ final class SwitcherController {
             panel.animator().alphaValue = 1
         }
 
+        // 面板出现时指针可能已经停在某个条目上，补发不移动指针的鼠标事件，
+        // 让 SwiftUI 的 onHover 立刻触发，焦点直接落到指针下面的条目。
+        // 激活与视图布局都是异步的，早发的补发会丢失，所以分几个时间点重试。
+        for delay in [0.2, 0.5, 0.9] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard self.panel.isVisible, !self.hoverNudgeSuspended else { return }
+                self.nudgeHover()
+            }
+        }
+
         refreshTask?.cancel()
         refreshTask = Task { [weak self] in
             await self?.refresh()
+        }
+    }
+
+    /// 向面板补发一次 mouseMoved，让指针下方条目的悬停状态立即生效。
+    /// 外部合成的 HID 事件在 App 刚激活的瞬间可能被丢弃，这里直接投递到 App 事件队列。
+    private func nudgeHover() {
+        let screenPoint = NSEvent.mouseLocation
+        let base = panel.convertPoint(fromScreen: screenPoint)
+        let points = [base, CGPoint(x: base.x + 1, y: base.y), base]
+        for point in points {
+            guard let event = NSEvent.mouseEvent(
+                with: .mouseMoved,
+                location: point,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 0,
+                pressure: 0
+            ) else { continue }
+            NSApp.postEvent(event, atStart: false)
         }
     }
 
@@ -82,12 +160,27 @@ final class SwitcherController {
         removeKeyMonitor()
         refreshTask?.cancel()
         thumbnailTask?.cancel()
+        loadingIndicatorTask?.cancel()
         refreshTask = nil
         thumbnailTask = nil
+        loadingIndicatorTask = nil
         currentWindows = [:]
         model.items = []
         model.thumbnails = [:]
+        model.isLoading = false
+        model.showsLoadingSpinner = false
         onSessionEnd?()
+        warmCacheSoon()
+    }
+
+    /// 面板收起后预热一次窗口列表，下次唤起可以直接用缓存渲染首帧。
+    private func warmCacheSoon() {
+        warmupTask?.cancel()
+        warmupTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard let self, !Task.isCancelled, !self.panel.isVisible else { return }
+            _ = await self.enumerator.enumerate()
+        }
     }
 
     func cancel() {
@@ -100,6 +193,7 @@ final class SwitcherController {
 
     func moveSelection(backward: Bool) {
         guard panel.isVisible else { return }
+        hoverNudgeSuspended = true
         model.move(by: backward ? -1 : 1)
     }
 
@@ -132,13 +226,19 @@ final class SwitcherController {
             window.center()
             settingsWindow = window
 
-            NotificationCenter.default.addObserver(
+            settingsCloseObserver = NotificationCenter.default.addObserver(
                 forName: NSWindow.willCloseNotification,
                 object: window,
                 queue: .main
             ) { [weak self] _ in
                 Task { @MainActor in
-                    self?.restoreAccessoryPolicy()
+                    guard let self else { return }
+                    self.settingsWindow = nil
+                    if let observer = self.settingsCloseObserver {
+                        NotificationCenter.default.removeObserver(observer)
+                        self.settingsCloseObserver = nil
+                    }
+                    self.restoreAccessoryPolicy()
                 }
             }
         }
@@ -171,20 +271,38 @@ final class SwitcherController {
     // MARK: - 数据刷新
 
     private func refresh() async {
+        let previousSelectedID = model.selectedID
         let result = await enumerator.enumerate()
         guard !Task.isCancelled, panel.isVisible else { return }
 
-        currentWindows = result.windows
-        model.items = result.items
+        let items = filtered(result.items, scope: currentScope)
+        loadingIndicatorTask?.cancel()
+        loadingIndicatorTask = nil
+        currentWindows = [:]
+        model.items = items
         model.isLoading = false
+        model.showsLoadingSpinner = false
         if pendingInitialBackward {
-            model.selectedIndex = max(result.items.count - 1, 0)
+            model.selectedIndex = max(items.count - 1, 0)
             pendingInitialBackward = false
+        } else if let previousSelectedID,
+                  let index = items.firstIndex(where: { $0.id == previousSelectedID }) {
+            model.selectedIndex = index
         } else {
-            model.selectedIndex = result.items.count > 1 ? 1 : 0
+            model.selectedIndex = items.count > 1 ? 1 : 0
         }
-        positionPanel(rows: result.items.count, settings: model.settings)
+        positionPanel(rows: items.count, settings: model.settings)
         loadThumbnails()
+    }
+
+    /// 按呼出方式过滤列表：.all 全部；.litOnly 只保留前台指示灯亮的窗口。
+    private func filtered(_ items: [WindowItem], scope: ListScope) -> [WindowItem] {
+        switch scope {
+        case .all:
+            return items
+        case .litOnly:
+            return items.filter { $0.isOpenOnDesktop }
+        }
     }
 
     private func loadThumbnails() {
@@ -192,7 +310,7 @@ final class SwitcherController {
         guard model.settings.displayStyle == .thumbnail else { return }
 
         let items = model.items
-        let width = DisplayMetrics(scale: model.settings.displayScale).thumbnailWidth
+        let width = DisplayMetrics(percent: model.settings.displayScalePercent).thumbnailWidth
 
         for item in items {
             if let cached = thumbnails.cached(item.windowID) {
@@ -200,14 +318,21 @@ final class SwitcherController {
             }
         }
 
-        let candidates: [(WindowItem, SCWindow)] = items.compactMap { item in
-            guard !item.isMinimized, let window = currentWindows[item.windowID] else { return nil }
-            return (item, window)
-        }
-        guard !candidates.isEmpty else { return }
+        guard items.contains(where: { !$0.isMinimized }) else { return }
 
         thumbnailTask = Task { [weak self] in
             guard let self else { return }
+            // 列表先显示，SCK 的窗口对象和截图在后台补。
+            let windows = await self.thumbnails.shareableWindows()
+            guard !Task.isCancelled else { return }
+            self.currentWindows = windows
+
+            let candidates: [(WindowItem, SCWindow)] = items.compactMap { item in
+                guard !item.isMinimized, let window = windows[item.windowID] else { return nil }
+                return (item, window)
+            }
+            guard !candidates.isEmpty else { return }
+
             for start in stride(from: 0, to: candidates.count, by: 4) {
                 if Task.isCancelled { return }
                 let end = min(start + 4, candidates.count)
@@ -236,6 +361,8 @@ final class SwitcherController {
         guard model.items.indices.contains(index) else { return }
         let item = model.items[index]
         hidePanel()
+        // 主动放弃前台身份，否则切换器会一直占着激活状态，目标应用拿不到键盘焦点。
+        NSApp.deactivate()
         // 等切换器面板完全收起后再激活目标，避免目标应用被仍处于 key 状态的窗口压制。
         Task { @MainActor in
             WindowActions.activate(item)
@@ -267,20 +394,20 @@ final class SwitcherController {
 
         if settings.layout == .horizontal && settings.displayStyle == .icon {
             // 横向图标条：宽度按数量自适应，超出屏幕时由视图缩小图标，不滚动。
-            let bar = IconBarMetrics(scale: settings.displayScale)
+            let bar = IconBarMetrics(percent: settings.displayScalePercent)
             let count = max(rows, 1)
             width = min(bar.idealWidth(count: count), visible.width - 80)
             let iconSize = bar.iconSize(forWidth: width, count: count)
             height = bar.barHeight(iconSize: iconSize)
         } else if settings.layout == .horizontal {
             // 横向缩略图：宽度按条目数量自适应。
-            let metrics = DisplayMetrics(scale: settings.displayScale)
+            let metrics = DisplayMetrics(percent: settings.displayScalePercent)
             let count = CGFloat(max(rows, 1))
             width = metrics.cardWidth * count + 20 + 6 * CGFloat(max(rows - 1, 0))
             height = metrics.horizontalPanelHeight
         } else {
             // 纵向：高度随条目数量自适应，行高不足时在视图内等比缩小，不滚动。
-            let metrics = DisplayMetrics(scale: settings.displayScale)
+            let metrics = DisplayMetrics(percent: settings.displayScalePercent)
             let chrome: CGFloat = 50
             let baseRowHeight = settings.displayStyle == .icon
                 ? metrics.iconRowHeight

@@ -3,7 +3,12 @@ import ApplicationServices
 import Carbon.HIToolbox
 
 final class GlobalHotkeyMonitor {
-    var onBegin: ((Bool) -> Void)?
+    /// 设置界面正在录制快捷键时置为 true：事件点击接管按键，避免把录制的组合键吞掉。
+    static var isRecordingHotkey = false
+    /// 录制回调：键码、修饰键、Command 侧别、按键字符。
+    static var recordingKeyHandler: ((UInt16, UInt, CommandSide, String?) -> Void)?
+
+    var onBegin: ((Bool, ListScope) -> Void)?
     var onAdvance: ((Bool) -> Void)?
     var onCommit: (() -> Void)?
     var onCancel: (() -> Void)?
@@ -11,17 +16,30 @@ final class GlobalHotkeyMonitor {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var sessionActive = false
+    /// 本次会话使用的快捷键与列表范围：松键提交和反向切换都依赖它。
+    private var activeCombo: HotkeyCombo?
+    private var activeScope: ListScope = .all
+    /// 当前按住的 Command 是左还是右，用于区分左 / 右 ⌘Tab。
+    private var commandSide: CommandSide = .any
+    /// 会话代号：异步派发的 UI 工作只在同一会话内执行，避免迟到的事件影响下一次切换。
+    private var sessionGeneration = 0
+    /// 被我们吞掉的 keyDown 按键，keyUp 时对应吞掉，避免应用收到“只按下没松开”的按键。
+    private var swallowedKeyCodes = Set<UInt16>()
     private var usingCarbonFallback = false
     private var carbonHotKey: EventHotKeyRef?
     private var carbonHandler: EventHandlerRef?
     private var carbonRetryCount = 0
+    private var eventTapRetryTask: Task<Void, Never>?
     private var settingsObserver: NSObjectProtocol?
 
     func start() {
-        if AXBridge.isTrusted(prompt: false), installEventTap() {
+        let trusted = AXBridge.isTrusted(prompt: false)
+        let tapInstalled = trusted && installEventTap()
+        if tapInstalled {
             usingCarbonFallback = false
         } else {
             installCarbonFallback()
+            scheduleEventTapRetry()
         }
 
         settingsObserver = NotificationCenter.default.addObserver(
@@ -42,6 +60,8 @@ final class GlobalHotkeyMonitor {
     }
 
     func stop() {
+        eventTapRetryTask?.cancel()
+        eventTapRetryTask = nil
         if let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: false)
         }
@@ -89,10 +109,49 @@ final class GlobalHotkeyMonitor {
         return true
     }
 
+    /// 重新安装后系统权限可能还没对当前进程生效，事件点击创建会失败；
+    /// 后台周期性重试，拿到权限后立刻切回事件点击，避免快捷键长期无响应。
+    private func scheduleEventTapRetry() {
+        eventTapRetryTask?.cancel()
+        eventTapRetryTask = Task { @MainActor [weak self] in
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, !Task.isCancelled, self.usingCarbonFallback else { return }
+                if AXBridge.isTrusted(prompt: false), self.installEventTap() {
+                    self.usingCarbonFallback = false
+                    self.removeCarbonFallback()
+                    return
+                }
+            }
+        }
+    }
+
     func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let eventTap {
                 CGEvent.tapEnable(tap: eventTap, enable: true)
+            }
+            return Unmanaged.passUnretained(event)
+        }
+
+        let relevantMask: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
+        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+        let flags = event.flags.intersection(relevantMask)
+
+        // 记录 Command 的侧别：左 55 / 右 54。录制与实际触发都依赖它。
+        if type == .flagsChanged {
+            if keyCode == 55 { commandSide = flags.contains(.maskCommand) ? .left : .any }
+            if keyCode == 54 { commandSide = flags.contains(.maskCommand) ? .right : .any }
+        }
+
+        // 录制快捷键时由事件点击接管：带修饰键的按键直接交给录制器并吞掉，
+        // 这样 ⌘+任意键都不会再触发系统切换器或应用菜单动作。
+        if Self.isRecordingHotkey {
+            if type == .keyDown, !flags.isEmpty, let handler = Self.recordingKeyHandler {
+                let side: CommandSide = flags.contains(.maskCommand) ? commandSide : .any
+                let characters = NSEvent(cgEvent: event)?.charactersIgnoringModifiers
+                handler(keyCode, UInt(flags.rawValue), side, characters)
+                return nil
             }
             return Unmanaged.passUnretained(event)
         }
@@ -102,63 +161,99 @@ final class GlobalHotkeyMonitor {
             return Unmanaged.passUnretained(event)
         }
 
-        let combo = SettingsStore.shared.settings.hotkey
-        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-        let relevantFlags: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
-        let flags = event.flags.intersection(relevantFlags)
+        let settings = SettingsStore.shared.settings
+        let combo = settings.hotkey
 
         switch type {
         case .keyDown:
-            let comboFlags = cgFlags(for: combo.modifierFlags)
-            let reverseKey = SettingsStore.shared.settings.reverseKeyCode
+            let reverseKey = settings.reverseKeyCode
+            let active = activeCombo ?? combo
 
-            if keyCode == combo.keyCode, flags == comboFlags {
+            if matches(combo, keyCode: keyCode, flags: flags) {
                 if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
                     return nil
                 }
-                if sessionActive {
-                    onAdvance?(false)
-                } else {
-                    sessionActive = true
-                    onBegin?(false)
-                }
+                deliver(backward: false, combo: combo, scope: settings.hotkeyScope)
+                swallowedKeyCodes.insert(keyCode)
                 return nil
             }
 
-            if keyCode == reverseKey, reverseKey != combo.keyCode, flags == comboFlags {
+            if settings.secondaryHotkeyEnabled,
+               matches(settings.secondaryHotkey, keyCode: keyCode, flags: flags) {
                 if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
                     return nil
                 }
-                if sessionActive {
-                    onAdvance?(true)
-                } else {
-                    sessionActive = true
-                    onBegin?(true)
+                deliver(backward: false, combo: settings.secondaryHotkey, scope: settings.secondaryScope)
+                swallowedKeyCodes.insert(keyCode)
+                return nil
+            }
+
+            if keyCode == reverseKey, reverseKey != active.keyCode,
+               flags == cgFlags(for: active.modifierFlags) {
+                if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
+                    return nil
                 }
+                deliver(backward: true, combo: active, scope: activeScope)
+                swallowedKeyCodes.insert(keyCode)
                 return nil
             }
 
             return Unmanaged.passUnretained(event)
 
         case .keyUp:
-            let reverseKey = SettingsStore.shared.settings.reverseKeyCode
-            if keyCode == combo.keyCode || keyCode == reverseKey {
+            // 只吞掉真正被我们拦截过的按键，避免普通 Tab 的 keyUp 被吞后应用认为按键一直按着。
+            if swallowedKeyCodes.remove(keyCode) != nil {
                 return nil
             }
             return Unmanaged.passUnretained(event)
 
         case .flagsChanged:
             guard sessionActive else { return Unmanaged.passUnretained(event) }
-            let hold = cgFlags(for: combo.holdModifier)
+            let hold = cgFlags(for: (activeCombo ?? combo).modifierFlags)
             guard !hold.isEmpty else { return Unmanaged.passUnretained(event) }
             if !flags.contains(hold) {
                 sessionActive = false
-                onCommit?()
+                activeCombo = nil
+                swallowedKeyCodes.removeAll()
+                sessionGeneration += 1
+                // 提交同样要离开事件点击回调：在里面做窗口隐藏 / 激活会让回调超时，
+                // 系统可能丢弃正在处理的按键事件，导致修饰键状态卡住。
+                DispatchQueue.main.async { [weak self] in
+                    self?.onCommit?()
+                }
             }
             return Unmanaged.passUnretained(event)
 
         default:
             return Unmanaged.passUnretained(event)
+        }
+    }
+
+    /// 组合键是否匹配：键码、修饰键一致；若指定了 Command 侧别，还要求当前按住的正是那一侧。
+    private func matches(_ combo: HotkeyCombo, keyCode: UInt16, flags: CGEventFlags) -> Bool {
+        guard keyCode == combo.keyCode, flags == cgFlags(for: combo.modifierFlags) else { return false }
+        guard combo.modifierFlags.contains(.command), combo.commandSide != .any else { return true }
+        return commandSide == combo.commandSide
+    }
+
+    /// 事件点击回调必须尽快返回：界面展示 / 切换一律排到下次主循环执行，
+    /// 否则回调超时会被系统禁用，期间的事件可能丢失，修饰键会停留在按下状态。
+    private func deliver(backward: Bool, combo: HotkeyCombo, scope: ListScope) {
+        let isBegin = !sessionActive
+        sessionActive = true
+        if isBegin {
+            activeCombo = combo
+            activeScope = scope
+        }
+        sessionGeneration += 1
+        let generation = sessionGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.sessionGeneration == generation else { return }
+            if isBegin {
+                self.onBegin?(backward, scope)
+            } else {
+                self.onAdvance?(backward)
+            }
         }
     }
 
@@ -187,7 +282,8 @@ final class GlobalHotkeyMonitor {
                 guard let userData else { return noErr }
                 let monitor = Unmanaged<GlobalHotkeyMonitor>.fromOpaque(userData).takeUnretainedValue()
                 DispatchQueue.main.async {
-                    monitor.onBegin?(false)
+                    guard !GlobalHotkeyMonitor.isRecordingHotkey else { return }
+                    monitor.onBegin?(false, SettingsStore.shared.settings.hotkeyScope)
                 }
                 return noErr
             },

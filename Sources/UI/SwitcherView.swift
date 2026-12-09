@@ -2,73 +2,23 @@ import SwiftUI
 import AppKit
 
 struct IconBarMetrics {
-    let scale: DisplayScale
+    let percent: Int
 
-    var maxIcon: CGFloat {
-        switch scale {
-        case .small: return 64
-        case .medium: return 80
-        case .large: return 96
-        }
-    }
+    private var factor: CGFloat { CGFloat(percent) / 100 }
+    /// 横向图标在标准尺寸上再放大 10%。
+    private let iconBoost: CGFloat = 1.1
 
-    var minIcon: CGFloat { 20 }
-
-    var spacing: CGFloat {
-        switch scale {
-        case .small: return 12
-        case .medium: return 14
-        case .large: return 18
-        }
-    }
-
-    var horizontalPadding: CGFloat {
-        switch scale {
-        case .small: return 32
-        case .medium: return 36
-        case .large: return 44
-        }
-    }
-
-    var verticalPadding: CGFloat {
-        switch scale {
-        case .small: return 10
-        case .medium: return 12
-        case .large: return 14
-        }
-    }
-
-    var labelHeight: CGFloat {
-        switch scale {
-        case .small: return 15
-        case .medium: return 16
-        case .large: return 17
-        }
-    }
-
-    var labelSpacing: CGFloat {
-        switch scale {
-        case .small: return 6
-        case .medium: return 8
-        case .large: return 9
-        }
-    }
-
-    var ringInset: CGFloat {
-        switch scale {
-        case .small: return 16
-        case .medium: return 18
-        case .large: return 20
-        }
-    }
-
-    var labelFont: CGFloat {
-        switch scale {
-        case .small: return 11
-        case .medium: return 12
-        case .large: return 13
-        }
-    }
+    var maxIcon: CGFloat { 80 * iconBoost * factor }
+    var minIcon: CGFloat { 20 * iconBoost * factor }
+    var spacing: CGFloat { 14 * factor }
+    var horizontalPadding: CGFloat { 36 * factor }
+    var verticalPadding: CGFloat { 12 * factor }
+    var labelHeight: CGFloat { 16 * factor }
+    var labelSpacing: CGFloat { 8 * factor }
+    var ringInset: CGFloat { 18 * iconBoost * factor }
+    var labelFont: CGFloat { 12 * factor }
+    var indicatorSlot: CGFloat { 8 * factor }
+    var indicatorDot: CGFloat { 4.5 * factor }
 
     var topSpacer: CGFloat {
         labelSpacing + labelHeight / 2
@@ -87,103 +37,31 @@ struct IconBarMetrics {
     }
 
     func barHeight(iconSize: CGFloat) -> CGFloat {
-        iconSize + ringInset + topSpacer + labelSpacing + labelHeight + verticalPadding
+        iconSize + ringInset + topSpacer + indicatorSlot + labelSpacing + labelHeight + verticalPadding
     }
 }
 
 struct DisplayMetrics {
-    let scale: DisplayScale
+    let percent: Int
+
+    private var factor: CGFloat { CGFloat(percent) / 100 }
 
     // 纵向：缩略图
-    var thumbnailRowHeight: CGFloat {
-        switch scale {
-        case .small: return 76
-        case .medium: return 96
-        case .large: return 118
-        }
-    }
-
-    var thumbnailWidth: CGFloat {
-        switch scale {
-        case .small: return 150
-        case .medium: return 190
-        case .large: return 240
-        }
-    }
-
-    var thumbnailTitleFont: CGFloat {
-        switch scale {
-        case .small: return 12
-        case .medium: return 13
-        case .large: return 15
-        }
-    }
-
-    var thumbnailSubtitleFont: CGFloat {
-        switch scale {
-        case .small: return 10
-        case .medium: return 11
-        case .large: return 12
-        }
-    }
+    var thumbnailRowHeight: CGFloat { 96 * factor }
+    var thumbnailWidth: CGFloat { 190 * factor }
+    var thumbnailTitleFont: CGFloat { 13 * factor }
+    var thumbnailSubtitleFont: CGFloat { 11 * factor }
 
     // 纵向：仅图标
-    var iconRowHeight: CGFloat {
-        switch scale {
-        case .small: return 52
-        case .medium: return 64
-        case .large: return 76
-        }
-    }
-
-    var iconRowIcon: CGFloat {
-        switch scale {
-        case .small: return 26
-        case .medium: return 34
-        case .large: return 42
-        }
-    }
-
-    var iconRowTitleFont: CGFloat {
-        switch scale {
-        case .small: return 11
-        case .medium: return 12
-        case .large: return 14
-        }
-    }
-
-    var iconRowSubtitleFont: CGFloat {
-        switch scale {
-        case .small: return 9
-        case .medium: return 10
-        case .large: return 11
-        }
-    }
+    var iconRowHeight: CGFloat { 64 * factor }
+    var iconRowIcon: CGFloat { 34 * factor }
+    var iconRowTitleFont: CGFloat { 12 * factor }
+    var iconRowSubtitleFont: CGFloat { 10 * factor }
 
     // 横向：缩略图卡片
-    var cardWidth: CGFloat {
-        switch scale {
-        case .small: return 170
-        case .medium: return 200
-        case .large: return 240
-        }
-    }
-
-    var cardTitleFont: CGFloat {
-        switch scale {
-        case .small: return 10
-        case .medium: return 11
-        case .large: return 12
-        }
-    }
-
-    var cardSubtitleFont: CGFloat {
-        switch scale {
-        case .small: return 9
-        case .medium: return 10
-        case .large: return 11
-        }
-    }
+    var cardWidth: CGFloat { 200 * factor }
+    var cardTitleFont: CGFloat { 11 * factor }
+    var cardSubtitleFont: CGFloat { 10 * factor }
 
     var cardHeight: CGFloat {
         cardWidth * 0.62 + 62
@@ -194,16 +72,10 @@ struct DisplayMetrics {
     }
 
     // 纵向面板宽度
-    var verticalPanelWidth: CGFloat {
-        switch scale {
-        case .small: return 380
-        case .medium: return 440
-        case .large: return 520
-        }
-    }
+    var verticalPanelWidth: CGFloat { 440 * factor }
 
     var bar: IconBarMetrics {
-        IconBarMetrics(scale: scale)
+        IconBarMetrics(percent: percent)
     }
 }
 
@@ -255,14 +127,18 @@ struct SwitcherView: View {
     @ViewBuilder
     private var content: some View {
         if model.isLoading && model.items.isEmpty {
-            VStack(spacing: 10) {
-                ProgressView()
-                    .controlSize(.small)
-                Text("正在读取窗口…")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+            if model.showsLoadingSpinner {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("正在读取窗口…")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Color.clear
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.items.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: "rectangle.on.rectangle.slash")
@@ -291,7 +167,7 @@ struct SwitcherView: View {
     // MARK: - 纵向 / 缩略图
 
     private var verticalThumbnailList: some View {
-        let baseRowHeight = DisplayMetrics(scale: settings.displayScale).thumbnailRowHeight
+        let baseRowHeight = DisplayMetrics(percent: settings.displayScalePercent).thumbnailRowHeight
         return GeometryReader { geometry in
             let count = max(model.items.count, 1)
             let spacing: CGFloat = 4
@@ -304,6 +180,8 @@ struct SwitcherView: View {
                     WindowRow(
                         item: item,
                         isSelected: index == model.selectedIndex,
+                        isOpen: item.isOpenOnDesktop,
+                        showsIndicator: settings.showFrontmostIndicator,
                         thumbnail: model.thumbnails[item.id],
                         settings: settings,
                         rowHeight: rowHeight,
@@ -311,6 +189,9 @@ struct SwitcherView: View {
                         onMinimize: { model.minimize(index) },
                         onClose: { model.close(index) }
                     )
+                    .onHover { hovering in
+                        if hovering { model.select(index) }
+                    }
                 }
             }
             .padding(.horizontal, 8)
@@ -323,7 +204,7 @@ struct SwitcherView: View {
     // MARK: - 纵向 / 仅图标
 
     private var verticalIconList: some View {
-        let baseRowHeight = DisplayMetrics(scale: settings.displayScale).iconRowHeight
+        let baseRowHeight = DisplayMetrics(percent: settings.displayScalePercent).iconRowHeight
         return GeometryReader { geometry in
             let count = max(model.items.count, 1)
             let spacing: CGFloat = 3
@@ -336,12 +217,17 @@ struct SwitcherView: View {
                     IconRow(
                         item: item,
                         isSelected: index == model.selectedIndex,
+                        isOpen: item.isOpenOnDesktop,
+                        showsIndicator: settings.showFrontmostIndicator,
                         rowHeight: rowHeight,
                         focusStyle: settings.focusStyle,
                         cornerRadius: CGFloat(settings.cornerRadius),
-                        scale: settings.displayScale,
+                        percent: settings.displayScalePercent,
                         onActivate: { model.activate(index) }
                     )
+                    .onHover { hovering in
+                        if hovering { model.select(index) }
+                    }
                 }
             }
             .padding(.horizontal, 8)
@@ -361,14 +247,19 @@ struct SwitcherView: View {
                         ThumbnailCard(
                             item: item,
                             isSelected: index == model.selectedIndex,
+                            isOpen: item.isOpenOnDesktop,
+                            showsIndicator: settings.showFrontmostIndicator,
                             thumbnail: model.thumbnails[item.id],
-                            width: DisplayMetrics(scale: settings.displayScale).cardWidth,
+                            width: DisplayMetrics(percent: settings.displayScalePercent).cardWidth,
                             focusStyle: settings.focusStyle,
                             cornerRadius: CGFloat(settings.cornerRadius),
-                            scale: settings.displayScale,
+                            percent: settings.displayScalePercent,
                             onActivate: { model.activate(index) }
                         )
                         .id(item.id)
+                        .onHover { hovering in
+                            if hovering { model.select(index) }
+                        }
                     }
                 }
                 .padding(.horizontal, 10)
@@ -381,7 +272,7 @@ struct SwitcherView: View {
     }
 
     private var horizontalIconBar: some View {
-        let bar = IconBarMetrics(scale: settings.displayScale)
+        let bar = IconBarMetrics(percent: settings.displayScalePercent)
         return GeometryReader { geometry in
             let count = max(model.items.count, 1)
             let iconSize = bar.iconSize(forWidth: geometry.size.width, count: count)
@@ -391,12 +282,17 @@ struct SwitcherView: View {
                     IconBarItem(
                         item: item,
                         isSelected: index == model.selectedIndex,
+                        isOpen: item.isOpenOnDesktop,
+                        showsIndicator: settings.showFrontmostIndicator,
                         iconSize: iconSize,
                         focusStyle: settings.focusStyle,
                         cornerRadius: CGFloat(settings.cornerRadius),
-                        scale: settings.displayScale,
+                        percent: settings.displayScalePercent,
                         onActivate: { model.activate(index) }
                     )
+                    .onHover { hovering in
+                        if hovering { model.select(index) }
+                    }
                 }
             }
             .padding(.horizontal, bar.horizontalPadding / 2)
@@ -540,7 +436,7 @@ private struct WindowThumbnail: View {
                 Image(nsImage: icon)
                     .resizable()
                     .frame(width: 30, height: 30)
-                    .opacity(item.isMinimized ? 0.9 : 0.45)
+                    .opacity(item.isMinimized || item.isAppOnly ? 0.9 : 0.45)
             } else {
                 Image(systemName: "macwindow")
                     .font(.system(size: 20))
@@ -559,6 +455,8 @@ private struct WindowThumbnail: View {
 private struct WindowRow: View {
     let item: WindowItem
     let isSelected: Bool
+    let isOpen: Bool
+    let showsIndicator: Bool
     let thumbnail: NSImage?
     let settings: AppSettings
     let rowHeight: CGFloat
@@ -569,7 +467,7 @@ private struct WindowRow: View {
     @State private var isHovered = false
 
     private var metrics: DisplayMetrics {
-        DisplayMetrics(scale: settings.displayScale)
+        DisplayMetrics(percent: settings.displayScalePercent)
     }
 
     private var thumbnailHeight: CGFloat {
@@ -597,18 +495,22 @@ private struct WindowRow: View {
                     .truncationMode(.middle)
 
                 HStack(spacing: 6) {
-                    if let icon = item.appIcon {
-                        Image(nsImage: icon)
-                            .resizable()
-                            .frame(width: metrics.thumbnailSubtitleFont + 2, height: metrics.thumbnailSubtitleFont + 2)
+                    if !item.isAppOnly {
+                        if let icon = item.appIcon {
+                            Image(nsImage: icon)
+                                .resizable()
+                                .frame(width: metrics.thumbnailSubtitleFont + 2, height: metrics.thumbnailSubtitleFont + 2)
+                        }
+                        Text(item.appName)
+                            .font(.system(size: metrics.thumbnailSubtitleFont))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
-                    Text(item.appName)
-                        .font(.system(size: metrics.thumbnailSubtitleFont))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    if item.isMinimized {
-                        StatusBadge(text: "已最小化")
-                    } else if !item.isOnScreen {
+                    if item.app?.isHidden == true {
+                        StatusBadge(text: "隐藏")
+                    } else if !item.isAppOnly && item.isMinimized {
+                        StatusBadge(text: "最小化")
+                    } else if !item.isAppOnly && !item.isOnScreen {
                         StatusBadge(text: "其它空间")
                     }
                 }
@@ -616,7 +518,7 @@ private struct WindowRow: View {
 
             Spacer(minLength: 6)
 
-            if isHovered || isSelected {
+            if !item.isAppOnly, isHovered || isSelected {
                 HStack(spacing: 7) {
                     Button(action: onMinimize) {
                         Image(systemName: "minus.circle.fill")
@@ -646,6 +548,14 @@ private struct WindowRow: View {
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: CGFloat(settings.cornerRadius), style: .continuous))
+        .overlay(alignment: .leading) {
+            if showsIndicator && isOpen {
+                Circle()
+                    .fill(Color.primary.opacity(0.55))
+                    .frame(width: 5, height: 5)
+                    .offset(x: 3)
+            }
+        }
         .onHover { hovered in
             withAnimation(.easeOut(duration: 0.1)) {
                 isHovered = hovered
@@ -658,15 +568,17 @@ private struct WindowRow: View {
 private struct IconRow: View {
     let item: WindowItem
     let isSelected: Bool
+    let isOpen: Bool
+    let showsIndicator: Bool
     let rowHeight: CGFloat
     let focusStyle: FocusStyle
     let cornerRadius: CGFloat
-    let scale: DisplayScale
+    let percent: Int
     let onActivate: () -> Void
 
     @State private var isHovered = false
 
-    private var metrics: DisplayMetrics { DisplayMetrics(scale: scale) }
+    private var metrics: DisplayMetrics { DisplayMetrics(percent: percent) }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -689,13 +601,17 @@ private struct IconRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 HStack(spacing: 6) {
-                    Text(item.appName)
-                        .font(.system(size: metrics.iconRowSubtitleFont))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    if item.isMinimized {
-                        StatusBadge(text: "已最小化")
-                    } else if !item.isOnScreen {
+                    if !item.isAppOnly {
+                        Text(item.appName)
+                            .font(.system(size: metrics.iconRowSubtitleFont))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    if item.app?.isHidden == true {
+                        StatusBadge(text: "隐藏")
+                    } else if !item.isAppOnly && item.isMinimized {
+                        StatusBadge(text: "最小化")
+                    } else if !item.isAppOnly && !item.isOnScreen {
                         StatusBadge(text: "其它空间")
                     }
                 }
@@ -714,6 +630,14 @@ private struct IconRow: View {
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .overlay(alignment: .leading) {
+            if showsIndicator && isOpen {
+                Circle()
+                    .fill(Color.primary.opacity(0.55))
+                    .frame(width: 5, height: 5)
+                    .offset(x: 3)
+            }
+        }
         .onHover { hovered in
             withAnimation(.easeOut(duration: 0.1)) {
                 isHovered = hovered
@@ -726,13 +650,15 @@ private struct IconRow: View {
 private struct IconBarItem: View {
     let item: WindowItem
     let isSelected: Bool
+    let isOpen: Bool
+    let showsIndicator: Bool
     let iconSize: CGFloat
     let focusStyle: FocusStyle
     let cornerRadius: CGFloat
-    let scale: DisplayScale
+    let percent: Int
     let onActivate: () -> Void
 
-    private var bar: IconBarMetrics { IconBarMetrics(scale: scale) }
+    private var bar: IconBarMetrics { IconBarMetrics(percent: percent) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -758,6 +684,18 @@ private struct IconBarItem: View {
                 }
             }
             .frame(width: iconSize + bar.ringInset, height: iconSize + bar.ringInset)
+            // 指示灯画在选中框内部的下沿，紧贴图标底边，不额外占用布局高度。
+            .overlay(alignment: .bottom) {
+                if showsIndicator && isOpen {
+                    Circle()
+                        .fill(Color.primary.opacity(0.55))
+                        .frame(width: bar.indicatorDot, height: bar.indicatorDot)
+                        .padding(.bottom, max(2, bar.ringInset / 2 - 2))
+                }
+            }
+
+            Color.clear
+                .frame(width: iconSize + bar.ringInset, height: bar.indicatorSlot)
 
             Text(isSelected ? item.appName : " ")
                 .font(.system(size: bar.labelFont, weight: .semibold))
@@ -778,14 +716,16 @@ private struct IconBarItem: View {
 private struct ThumbnailCard: View {
     let item: WindowItem
     let isSelected: Bool
+    let isOpen: Bool
+    let showsIndicator: Bool
     let thumbnail: NSImage?
     let width: CGFloat
     let focusStyle: FocusStyle
     let cornerRadius: CGFloat
-    let scale: DisplayScale
+    let percent: Int
     let onActivate: () -> Void
 
-    private var metrics: DisplayMetrics { DisplayMetrics(scale: scale) }
+    private var metrics: DisplayMetrics { DisplayMetrics(percent: percent) }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -802,11 +742,20 @@ private struct ThumbnailCard: View {
                 .truncationMode(.middle)
                 .frame(width: width)
 
-            Text(item.appName)
-                .font(.system(size: metrics.cardSubtitleFont))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .frame(width: width)
+            HStack(spacing: 4) {
+                if showsIndicator && isOpen {
+                    Circle()
+                        .fill(Color.primary.opacity(0.55))
+                        .frame(width: 4.5, height: 4.5)
+                }
+                if !item.isAppOnly {
+                    Text(item.appName)
+                        .font(.system(size: metrics.cardSubtitleFont))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(width: width)
         }
         .padding(8)
         .background {
