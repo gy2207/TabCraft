@@ -198,6 +198,14 @@ final class GlobalHotkeyMonitor {
                 return nil
             }
 
+            // TabCraft 已经占用 ⌘Tab 时，未配置 Command 侧别的一侧也要吞掉，
+            // 否则事件会落到系统，弹出 macOS 自带的应用切换器。
+            let handlesCommandTab = combo.isCommandTab
+                || (settings.secondaryHotkeyEnabled && settings.secondaryHotkey.isCommandTab)
+            if handlesCommandTab, keyCode == 48, flags == .maskCommand {
+                return nil
+            }
+
             return Unmanaged.passUnretained(event)
 
         case .keyUp:
