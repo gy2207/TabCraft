@@ -61,7 +61,7 @@ final class SwitcherController {
 
     // MARK: - 显示与隐藏
 
-    func show(initialBackward: Bool = false, scope: ListScope = .all) {
+    func show(initialBackward: Bool = false, scope: ListScope = .all, combo: HotkeyCombo? = nil) {
         guard !panel.isVisible else { return }
         warmupTask?.cancel()
         warmupTask = nil
@@ -72,6 +72,8 @@ final class SwitcherController {
         previousApplication = NSWorkspace.shared.frontmostApplication
         let settings = SettingsStore.shared.settings
         model.settings = settings
+        // 右下角显示本次实际按下的快捷键，而不是设置里的主快捷键。
+        model.activeHotkeyLabel = (combo ?? settings.hotkey).displayString
         model.items = []
         model.thumbnails = [:]
 

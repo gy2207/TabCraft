@@ -5,6 +5,8 @@ import Observation
 final class SwitcherModel {
     var items: [WindowItem] = []
     var selectedIndex: Int = 0
+    /// 本次呼出实际按下的快捷键，用于面板右下角实时显示。
+    var activeHotkeyLabel: String = ""
     var thumbnails: [String: NSImage] = [:]
     var settings = AppSettings()
     var isLoading = true

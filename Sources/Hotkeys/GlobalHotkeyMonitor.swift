@@ -8,7 +8,7 @@ final class GlobalHotkeyMonitor {
     /// 录制回调：键码、修饰键、Command 侧别、按键字符。
     static var recordingKeyHandler: ((UInt16, UInt, CommandSide, String?) -> Void)?
 
-    var onBegin: ((Bool, ListScope) -> Void)?
+    var onBegin: ((Bool, ListScope, HotkeyCombo) -> Void)?
     var onAdvance: ((Bool) -> Void)?
     var onCommit: (() -> Void)?
     var onCancel: (() -> Void)?
@@ -273,7 +273,7 @@ final class GlobalHotkeyMonitor {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.sessionGeneration == generation else { return }
             if isBegin {
-                self.onBegin?(backward, scope)
+                self.onBegin?(backward, scope, combo)
             } else {
                 self.onAdvance?(backward)
             }
@@ -306,7 +306,8 @@ final class GlobalHotkeyMonitor {
                 let monitor = Unmanaged<GlobalHotkeyMonitor>.fromOpaque(userData).takeUnretainedValue()
                 DispatchQueue.main.async {
                     guard !GlobalHotkeyMonitor.isRecordingHotkey else { return }
-                    monitor.onBegin?(false, SettingsStore.shared.settings.hotkeyScope)
+                    let settings = SettingsStore.shared.settings
+                    monitor.onBegin?(false, settings.hotkeyScope, settings.hotkey)
                 }
                 return noErr
             },

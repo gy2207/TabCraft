@@ -25,8 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hotkey = GlobalHotkeyMonitor()
         self.hotkey = hotkey
 
-        hotkey.onBegin = { [weak self] backward, scope in
-            self?.switcher?.show(initialBackward: backward, scope: scope)
+        hotkey.onBegin = { [weak self] backward, scope, combo in
+            self?.switcher?.show(initialBackward: backward, scope: scope, combo: combo)
         }
         hotkey.onAdvance = { [weak self] backward in self?.switcher?.moveSelection(backward: backward) }
         hotkey.onCommit = { [weak self] in self?.switcher?.commitSelection() }

@@ -392,24 +392,26 @@ struct SwitcherView: View {
     }
 
     private var footer: some View {
+        // 只保留「关闭 / 取消」两个操作提示，中间窗口数量、右侧当前快捷键。
         ZStack {
+            Text(model.isLoading ? "正在读取…" : "\(model.items.count) \(settings.grouping == .app ? "个应用" : "个窗口")")
+                .fixedSize()
+
             HStack(spacing: 12) {
-                Text("←→↑↓ 选择")
-                Text("↩ 切换")
                 if model.settings.quickCloseEnabled {
                     Text("⌘⌫ 关闭")
                 }
                 Text("⎋ 取消")
-                Spacer()
-                Text(model.settings.hotkey.displayString)
+
+                Spacer(minLength: 12)
+
+                Text(model.activeHotkeyLabel.isEmpty ? settings.hotkey.displayString : model.activeHotkeyLabel)
                     .font(.system(size: 10, weight: .medium, design: .rounded))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Capsule().fill(Color.white.opacity(0.1)))
+                    .fixedSize()
             }
-
-            Text(model.isLoading ? "正在读取…" : "\(model.items.count) \(settings.grouping == .app ? "个应用" : "个窗口")")
-                .font(.system(size: 10))
         }
         .font(.system(size: 10))
         .foregroundStyle(.secondary)
