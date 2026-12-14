@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkey.onAdvance = { [weak self] backward in self?.switcher?.moveSelection(backward: backward) }
         hotkey.onCommit = { [weak self] in self?.switcher?.commitSelection() }
         hotkey.onCancel = { [weak self] in self?.switcher?.cancel() }
+        hotkey.onQuickClose = { [weak self] in self?.switcher?.quickCloseSelected() }
         hotkey.start()
 
         switcher.onSessionEnd = { [weak hotkey] in hotkey?.endSession() }

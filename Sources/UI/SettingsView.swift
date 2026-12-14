@@ -566,6 +566,12 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            Toggle("⌘Delete 快速关闭", isOn: $store.settings.quickCloseEnabled)
+            Text("面板打开时按住 ⌘ 再按 Delete，关闭当前选中的窗口；选中的是无窗口应用时直接退出该应用。")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
             Toggle("显示在菜单栏", isOn: $store.settings.showInMenuBar)
             Toggle("显示在 Dock", isOn: $store.settings.showInDock)
 

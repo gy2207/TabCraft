@@ -11,6 +11,11 @@ final class SwitcherModel {
     /// 加载超过一小段时间才显示转圈，避免快速完成时闪烁。
     var showsLoadingSpinner = false
 
+    /// 最近一次悬停位置，用于区分指针真实移动与视图重建导致的重复 hover。
+    private var lastHoverPoint: CGPoint?
+    /// 键盘导航后暂时忽略鼠标位置，直到指针再次真实移动。
+    private var keyboardNavigated = false
+
     var onActivate: ((Int) -> Void)?
     var onMinimize: ((Int) -> Void)?
     var onClose: ((Int) -> Void)?
@@ -23,6 +28,17 @@ final class SwitcherModel {
     func move(by delta: Int) {
         guard !items.isEmpty else { return }
         selectedIndex = (selectedIndex + delta + items.count) % items.count
+        keyboardNavigated = true
+    }
+
+    /// 悬停选中：只在指针真实移动（或首次进入）时生效。
+    /// 缩略图加载、列表刷新都会重建条目视图，若只看 hover 状态会把焦点从键盘选择抢回鼠标位置。
+    func hoverSelect(_ index: Int, at point: CGPoint) {
+        let moved = lastHoverPoint.map { abs($0.x - point.x) + abs($0.y - point.y) > 0.5 } ?? true
+        lastHoverPoint = point
+        guard !keyboardNavigated || moved else { return }
+        keyboardNavigated = false
+        select(index)
     }
 
     func select(_ index: Int) {

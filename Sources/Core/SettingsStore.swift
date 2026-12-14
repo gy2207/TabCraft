@@ -234,6 +234,8 @@ struct AppSettings: Codable {
     /// 100 为标准大小，范围 70–150，按百分比缩放图标、文字与面板。
     var displayScalePercent: Int = 100
     var showFrontmostIndicator: Bool = true
+    /// 面板打开时，按住 ⌘ 再按 Delete 快速关闭当前选中项。
+    var quickCloseEnabled: Bool = true
     var isEnabled: Bool = true
     /// 是否在菜单栏显示图标。
     var showInMenuBar: Bool = true
@@ -283,6 +285,7 @@ struct AppSettings: Codable {
         displayStyle = try container.decodeIfPresent(DisplayStyle.self, forKey: .displayStyle) ?? fallback.displayStyle
         displayScalePercent = try container.decodeIfPresent(Int.self, forKey: .displayScalePercent) ?? fallback.displayScalePercent
         showFrontmostIndicator = try container.decodeIfPresent(Bool.self, forKey: .showFrontmostIndicator) ?? fallback.showFrontmostIndicator
+        quickCloseEnabled = try container.decodeIfPresent(Bool.self, forKey: .quickCloseEnabled) ?? fallback.quickCloseEnabled
         if !container.contains(.displayScalePercent),
            let legacy = try? decoder.container(keyedBy: LegacyDisplayScaleKeys.self),
            let value = try? legacy.decodeIfPresent(String.self, forKey: .displayScale) {

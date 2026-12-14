@@ -383,6 +383,19 @@ final class SwitcherController {
         positionPanel(rows: model.items.count, settings: model.settings)
     }
 
+    /// ⌘Delete：关闭当前选中窗口；选中的是无窗口应用条目时直接退出该应用。
+    func quickCloseSelected() {
+        guard panel.isVisible, model.items.indices.contains(model.selectedIndex) else { return }
+        let index = model.selectedIndex
+        if model.items[index].isAppOnly {
+            model.items[index].app?.terminate()
+            model.removeItem(at: index)
+            positionPanel(rows: model.items.count, settings: model.settings)
+        } else {
+            closeWindow(at: index)
+        }
+    }
+
     // MARK: - 面板尺寸与位置
 
     private func positionPanel(rows: Int, settings: AppSettings) {
@@ -400,11 +413,14 @@ final class SwitcherController {
             let iconSize = bar.iconSize(forWidth: width, count: count)
             height = bar.barHeight(iconSize: iconSize)
         } else if settings.layout == .horizontal {
-            // 横向缩略图：宽度按条目数量自适应。
-            let metrics = DisplayMetrics(percent: settings.displayScalePercent)
-            let count = CGFloat(max(rows, 1))
-            width = metrics.cardWidth * count + 20 + 6 * CGFloat(max(rows - 1, 0))
-            height = metrics.horizontalPanelHeight
+            // 横向缩略图：一行放不下自动换行，整体高度超出时再缩小卡片，始终在一个面板内放下。
+            let layout = DisplayMetrics(percent: settings.displayScalePercent).thumbnailGrid(
+                count: rows,
+                maxWidth: visible.width - 60,
+                maxHeight: visible.height - 60
+            )
+            width = layout.width
+            height = layout.height
         } else {
             // 纵向：高度随条目数量自适应，行高不足时在视图内等比缩小，不滚动。
             let metrics = DisplayMetrics(percent: settings.displayScalePercent)
@@ -448,6 +464,13 @@ final class SwitcherController {
             if event.keyCode == 43, commandFlags == .command {
                 self.hidePanel()
                 self.showSettings()
+                return nil
+            }
+
+            // 面板显示时按 ⌘Delete 快速关闭当前选中项（事件点击不可用时的兜底路径）。
+            if self.model.settings.quickCloseEnabled, commandFlags == .command,
+               event.keyCode == 51 || event.keyCode == 117 {
+                self.quickCloseSelected()
                 return nil
             }
 

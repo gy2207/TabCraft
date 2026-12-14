@@ -17,19 +17,25 @@ enum WindowActions {
 
         app.unhide()
 
-        switch AppCompatibility.activationStrategy(hasAXElement: item.axElement != nil) {
+        // 枚举时没拿到 AX 句柄的窗口（多个应用并发查询超时、窗口刚创建）激活前再解析一次，
+        // 否则这类条目只能退回点击 Dock，切换结果会变成应用最前面的窗口而不是选中的那一个。
+        let element = item.axElement ?? resolveWindow(for: item)
+
+        switch AppCompatibility.activationStrategy(hasAXElement: element != nil) {
         case .accessibility:
-            guard let element = item.axElement else { return }
+            guard let element else { return }
             // 先恢复最小化窗口，否则后续设置焦点会被系统忽略。
             AXBridge.setBool(element, kAXMinimizedAttribute as CFString, false)
-            app.activate(options: [.activateAllWindows])
+            app.activate()
             focus(element, on: app)
 
         case .dockItem:
             // 拿不到 AX 窗口的应用（如微信）：unhide 后模拟点击 Dock 图标，
             // 由 Dock 完成最小化恢复与跨 Space / 跨显示器切换，与用户点击 Dock 行为一致。
-            app.activate(options: [.activateAllWindows])
-            _ = pressDockItem(for: app)
+            app.activate()
+            if !pressDockItem(for: app), let window = resolveWindow(for: item) {
+                focus(window, on: app)
+            }
         }
 
         // 激活由系统异步完成：稍后再确认前台应用与焦点窗口，
@@ -37,10 +43,29 @@ enum WindowActions {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(80))
             ensureFrontmost(app)
-            if let element = item.axElement {
+            if let element {
                 focus(element, on: app)
             }
         }
+    }
+
+    /// 按 WindowServer 窗口号或唯一标题，从应用当前的 AX 窗口列表里找回目标窗口。
+    private static func resolveWindow(for item: WindowItem) -> AXUIElement? {
+        guard let app = item.app else { return nil }
+        let result = AXBridge.windowsWithStatus(of: app.processIdentifier)
+        guard result.succeeded else { return nil }
+
+        if let matched = result.windows.first(where: { AXBridge.windowID(of: $0) == item.windowID }) {
+            return matched
+        }
+
+        let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        let titled = result.windows.filter {
+            (AXBridge.string($0, kAXTitleAttribute as CFString) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines) == title
+        }
+        return titled.count == 1 ? titled[0] : nil
     }
 
     /// 把焦点交给指定窗口：优先设置应用级焦点窗口，再补主窗口 / 焦点 / 置顶。
@@ -53,10 +78,11 @@ enum WindowActions {
     }
 
     /// 系统有时会忽略第一次激活请求，这里补一次，确保目标应用真的到前台。
+    /// 不使用 activateAllWindows：它会把应用最近使用的窗口提到前面，覆盖刚设置的焦点窗口。
     private static func ensureFrontmost(_ app: NSRunningApplication) {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier else { return }
         app.unhide()
-        app.activate(options: [.activateAllWindows])
+        app.activate()
     }
 
     /// 通过 Dock 的辅助功能项模拟点击应用图标，用于没有 AX 窗口的应用。

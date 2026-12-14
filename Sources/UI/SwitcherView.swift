@@ -41,13 +41,21 @@ struct IconBarMetrics {
     }
 }
 
+struct ThumbnailGridLayout {
+    let columns: Int
+    let rows: Int
+    let cardWidth: CGFloat
+    let width: CGFloat
+    let height: CGFloat
+}
+
 struct DisplayMetrics {
     let percent: Int
 
     private var factor: CGFloat { CGFloat(percent) / 100 }
 
     // 纵向：缩略图
-    var thumbnailRowHeight: CGFloat { 96 * factor }
+    var thumbnailRowHeight: CGFloat { 120 * factor }
     var thumbnailWidth: CGFloat { 190 * factor }
     var thumbnailTitleFont: CGFloat { 13 * factor }
     var thumbnailSubtitleFont: CGFloat { 11 * factor }
@@ -64,7 +72,70 @@ struct DisplayMetrics {
     var cardSubtitleFont: CGFloat { 10 * factor }
 
     var cardHeight: CGFloat {
-        cardWidth * 0.62 + 62
+        cardHeight(forWidth: cardWidth)
+    }
+
+    /// 横向缩略图卡片按实际宽度等比缩放，用于条目多时收纳进一个面板。
+    func cardHeight(forWidth width: CGFloat) -> CGFloat {
+        width * 0.62 + 62
+    }
+
+    /// 横向缩略图网格：一行放不下就换行；整体高度仍超出时再等比缩小卡片。
+    func thumbnailGrid(
+        count: Int,
+        maxWidth: CGFloat,
+        maxHeight: CGFloat,
+        spacing: CGFloat = 6,
+        horizontalPadding: CGFloat = 20,
+        verticalChrome: CGFloat = 50
+    ) -> ThumbnailGridLayout {
+        let count = max(count, 1)
+        let minCardWidth: CGFloat = 90
+        // ThumbnailCard 自身带 8pt 内边距，排布时要把两侧内边距计入总宽，否则最外侧卡片会被面板裁切。
+        let cardInset: CGFloat = 16
+        var cardWidth = self.cardWidth
+
+        for _ in 0..<4 {
+            let maxColumns = max(1, Int((maxWidth - horizontalPadding + spacing) / (cardWidth + cardInset + spacing)))
+            let rows = Int(ceil(Double(count) / Double(maxColumns)))
+            // 行数确定后把卡片均匀分配到每一行，避免最后一行只剩一两个。
+            let columns = max(1, Int(ceil(Double(count) / Double(rows))))
+            let width = min(
+                CGFloat(columns) * (cardWidth + cardInset) + CGFloat(columns - 1) * spacing + horizontalPadding,
+                maxWidth
+            )
+            let height = CGFloat(rows) * (cardHeight(forWidth: cardWidth) + cardInset)
+                + CGFloat(max(rows - 1, 0)) * spacing
+                + verticalChrome
+
+            if height <= maxHeight || cardWidth <= minCardWidth {
+                return ThumbnailGridLayout(
+                    columns: columns,
+                    rows: rows,
+                    cardWidth: cardWidth,
+                    width: width,
+                    height: min(height, maxHeight)
+                )
+            }
+
+            let usableHeight = max(maxHeight - verticalChrome, 120)
+            let contentHeight = max(height - verticalChrome, 1)
+            cardWidth = max(minCardWidth, cardWidth * usableHeight / contentHeight * 0.98)
+        }
+
+        let maxColumns = max(1, Int((maxWidth - horizontalPadding + spacing) / (cardWidth + cardInset + spacing)))
+        let rows = Int(ceil(Double(count) / Double(maxColumns)))
+        let columns = max(1, Int(ceil(Double(count) / Double(rows))))
+        return ThumbnailGridLayout(
+            columns: columns,
+            rows: rows,
+            cardWidth: cardWidth,
+            width: min(
+                CGFloat(columns) * (cardWidth + cardInset) + CGFloat(columns - 1) * spacing + horizontalPadding,
+                maxWidth
+            ),
+            height: maxHeight
+        )
     }
 
     var horizontalPanelHeight: CGFloat {
@@ -103,8 +174,9 @@ struct SwitcherView: View {
 
     private func panelCornerRadius(height: CGFloat) -> CGFloat {
         let base = CGFloat(settings.cornerRadius)
-        guard settings.layout == .horizontal else { return base }
-        // 横向面板把左右两侧做得更圆，整体接近椭圆矩形。
+        // 只有横向图标条保持接近椭圆的胶囊形；
+        // 横向缩略图是多行卡片列表，用设置里的普通圆角，避免外框过于圆润、与图标条混淆。
+        guard settings.layout == .horizontal, settings.displayStyle == .icon else { return base }
         return min(height / 2, max(base, height * 0.32))
     }
 
@@ -189,8 +261,10 @@ struct SwitcherView: View {
                         onMinimize: { model.minimize(index) },
                         onClose: { model.close(index) }
                     )
-                    .onHover { hovering in
-                        if hovering { model.select(index) }
+                    .onContinuousHover(coordinateSpace: .local) { phase in
+                        if case .active(let location) = phase {
+                            model.hoverSelect(index, at: location)
+                        }
                     }
                 }
             }
@@ -225,8 +299,10 @@ struct SwitcherView: View {
                         percent: settings.displayScalePercent,
                         onActivate: { model.activate(index) }
                     )
-                    .onHover { hovering in
-                        if hovering { model.select(index) }
+                    .onContinuousHover(coordinateSpace: .local) { phase in
+                        if case .active(let location) = phase {
+                            model.hoverSelect(index, at: location)
+                        }
                     }
                 }
             }
@@ -240,34 +316,46 @@ struct SwitcherView: View {
     // MARK: - 横向
 
     private var horizontalList: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
-                        ThumbnailCard(
-                            item: item,
-                            isSelected: index == model.selectedIndex,
-                            isOpen: item.isOpenOnDesktop,
-                            showsIndicator: settings.showFrontmostIndicator,
-                            thumbnail: model.thumbnails[item.id],
-                            width: DisplayMetrics(percent: settings.displayScalePercent).cardWidth,
-                            focusStyle: settings.focusStyle,
-                            cornerRadius: CGFloat(settings.cornerRadius),
-                            percent: settings.displayScalePercent,
-                            onActivate: { model.activate(index) }
-                        )
-                        .id(item.id)
-                        .onHover { hovering in
-                            if hovering { model.select(index) }
+        GeometryReader { geometry in
+            let spacing: CGFloat = 6
+            let layout = DisplayMetrics(percent: settings.displayScalePercent).thumbnailGrid(
+                count: model.items.count,
+                maxWidth: geometry.size.width,
+                maxHeight: geometry.size.height + 50
+            )
+            let indexed = Array(model.items.enumerated())
+            let rows = stride(from: 0, to: max(indexed.count, 1), by: layout.columns).map { start in
+                Array(indexed[start..<min(start + layout.columns, indexed.count)])
+            }
+
+            VStack(spacing: spacing) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    HStack(spacing: spacing) {
+                        ForEach(row, id: \.element.id) { entry in
+                            ThumbnailCard(
+                                item: entry.element,
+                                isSelected: entry.offset == model.selectedIndex,
+                                isOpen: entry.element.isOpenOnDesktop,
+                                showsIndicator: settings.showFrontmostIndicator,
+                                thumbnail: model.thumbnails[entry.element.id],
+                                width: layout.cardWidth,
+                                focusStyle: settings.focusStyle,
+                                cornerRadius: CGFloat(settings.cornerRadius),
+                                percent: settings.displayScalePercent,
+                                onActivate: { model.activate(entry.offset) }
+                            )
+                            .onContinuousHover(coordinateSpace: .local) { phase in
+                                if case .active(let location) = phase {
+                                    model.hoverSelect(entry.offset, at: location)
+                                }
+                            }
                         }
                     }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 10)
             }
-            .onChange(of: model.selectedIndex) { _, _ in
-                scrollToSelection(proxy)
-            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
     }
 
@@ -290,8 +378,10 @@ struct SwitcherView: View {
                         percent: settings.displayScalePercent,
                         onActivate: { model.activate(index) }
                     )
-                    .onHover { hovering in
-                        if hovering { model.select(index) }
+                    .onContinuousHover(coordinateSpace: .local) { phase in
+                        if case .active(let location) = phase {
+                            model.hoverSelect(index, at: location)
+                        }
                     }
                 }
             }
@@ -301,21 +391,14 @@ struct SwitcherView: View {
         }
     }
 
-    private func scrollToSelection(_ proxy: ScrollViewProxy) {
-        guard let selectedID = model.selectedID else { return }
-        // 等布局完成后再滚动，避免横向懒加载项估算宽度导致定位到错误位置。
-        DispatchQueue.main.async {
-            withAnimation(.easeOut(duration: 0.12)) {
-                proxy.scrollTo(selectedID, anchor: .center)
-            }
-        }
-    }
-
     private var footer: some View {
         ZStack {
             HStack(spacing: 12) {
                 Text("←→↑↓ 选择")
                 Text("↩ 切换")
+                if model.settings.quickCloseEnabled {
+                    Text("⌘⌫ 关闭")
+                }
                 Text("⎋ 取消")
                 Spacer()
                 Text(model.settings.hotkey.displayString)
@@ -476,7 +559,9 @@ private struct WindowRow: View {
 
     private var thumbnailWidth: CGFloat {
         let scale = rowHeight / max(metrics.thumbnailRowHeight, 1)
-        return max(80, metrics.thumbnailWidth * scale)
+        let scaled = metrics.thumbnailWidth * scale
+        // 行高被压缩时不要横向拉宽：宽度最多约为高度的 1.75 倍，保持接近窗口本身的比例。
+        return max(80, min(scaled, thumbnailHeight * 1.75))
     }
 
     var body: some View {

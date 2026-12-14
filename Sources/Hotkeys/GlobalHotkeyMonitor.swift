@@ -12,6 +12,8 @@ final class GlobalHotkeyMonitor {
     var onAdvance: ((Bool) -> Void)?
     var onCommit: (() -> Void)?
     var onCancel: (() -> Void)?
+    /// 面板打开时按下 ⌘Delete 触发，快速关闭当前选中项。
+    var onQuickClose: (() -> Void)?
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -203,6 +205,19 @@ final class GlobalHotkeyMonitor {
             let handlesCommandTab = combo.isCommandTab
                 || (settings.secondaryHotkeyEnabled && settings.secondaryHotkey.isCommandTab)
             if handlesCommandTab, keyCode == 48, flags == .maskCommand {
+                return nil
+            }
+
+            // 面板打开时按住 ⌘ 再按 Delete（51 / 117）：快速关闭当前选中项。
+            if sessionActive, settings.quickCloseEnabled,
+               flags == .maskCommand, keyCode == 51 || keyCode == 117 {
+                swallowedKeyCodes.insert(keyCode)
+                sessionGeneration += 1
+                let generation = sessionGeneration
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.sessionGeneration == generation else { return }
+                    self.onQuickClose?()
+                }
                 return nil
             }
 
