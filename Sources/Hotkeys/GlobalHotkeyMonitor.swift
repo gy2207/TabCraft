@@ -32,6 +32,7 @@ final class GlobalHotkeyMonitor {
     private var carbonHandler: EventHandlerRef?
     private var carbonRetryCount = 0
     private var eventTapRetryTask: Task<Void, Never>?
+    private var healthTask: Task<Void, Never>?
     private var settingsObserver: NSObjectProtocol?
 
     func start() {
@@ -59,11 +60,15 @@ final class GlobalHotkeyMonitor {
                 }
             }
         }
+
+        startHealthMonitor()
     }
 
     func stop() {
         eventTapRetryTask?.cancel()
         eventTapRetryTask = nil
+        healthTask?.cancel()
+        healthTask = nil
         if let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: false)
         }
@@ -88,6 +93,16 @@ final class GlobalHotkeyMonitor {
     // MARK: - 事件点击
 
     private func installEventTap() -> Bool {
+        // 重复安装前先清理旧点击与 runloop source，避免泄漏。
+        if let eventTap {
+            CGEvent.tapEnable(tap: eventTap, enable: false)
+        }
+        if let runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+        }
+        eventTap = nil
+        runLoopSource = nil
+
         let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
@@ -128,10 +143,70 @@ final class GlobalHotkeyMonitor {
         }
     }
 
+    /// 事件点击被系统禁用后不会自己恢复：周期性检查，必要时重新启用或重建；
+    /// 重建失败则退回 Carbon 降级并继续重试，避免快捷键长期无响应。
+    private func startHealthMonitor() {
+        healthTask?.cancel()
+        healthTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard let self, !Task.isCancelled else { return }
+                self.ensureEventTapHealthy()
+            }
+        }
+    }
+
+    private func ensureEventTapHealthy() {
+        if usingCarbonFallback {
+            guard AXBridge.isTrusted(prompt: false), installEventTap() else { return }
+            usingCarbonFallback = false
+            removeCarbonFallback()
+            return
+        }
+
+        guard let eventTap else {
+            if !installEventTap() {
+                installCarbonFallback()
+                scheduleEventTapRetry()
+            }
+            return
+        }
+
+        guard !CGEvent.tapIsEnabled(tap: eventTap) else { return }
+        CGEvent.tapEnable(tap: eventTap, enable: true)
+        if !CGEvent.tapIsEnabled(tap: eventTap) {
+            rebuildEventTap()
+        }
+    }
+
+    private func rebuildEventTap() {
+        if let eventTap {
+            CGEvent.tapEnable(tap: eventTap, enable: false)
+        }
+        if let runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+        }
+        eventTap = nil
+        runLoopSource = nil
+
+        if !installEventTap() {
+            installCarbonFallback()
+            scheduleEventTapRetry()
+        }
+    }
+
     func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let eventTap {
                 CGEvent.tapEnable(tap: eventTap, enable: true)
+                if !CGEvent.tapIsEnabled(tap: eventTap) {
+                    // 不能在正在回调的 tap 里销毁自己，交给主循环稍后重建。
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, let tap = self.eventTap,
+                              !CGEvent.tapIsEnabled(tap: tap) else { return }
+                        self.rebuildEventTap()
+                    }
+                }
             }
             return Unmanaged.passUnretained(event)
         }

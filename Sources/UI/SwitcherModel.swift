@@ -12,6 +12,8 @@ final class SwitcherModel {
     var isLoading = true
     /// 加载超过一小段时间才显示转圈，避免快速完成时闪烁。
     var showsLoadingSpinner = false
+    /// 面板内的临时状态提示（例如切换失败）。
+    var statusMessage: String?
 
     /// 最近一次悬停位置，用于区分指针真实移动与视图重建导致的重复 hover。
     private var lastHoverPoint: CGPoint?
@@ -36,7 +38,8 @@ final class SwitcherModel {
     /// 悬停选中：只在指针真实移动（或首次进入）时生效。
     /// 缩略图加载、列表刷新都会重建条目视图，若只看 hover 状态会把焦点从键盘选择抢回鼠标位置。
     func hoverSelect(_ index: Int, at point: CGPoint) {
-        let moved = lastHoverPoint.map { abs($0.x - point.x) + abs($0.y - point.y) > 0.5 } ?? true
+        // 3pt 死区：键盘选中后鼠标轻微抖动不至于把焦点抢回去。
+        let moved = lastHoverPoint.map { hypot($0.x - point.x, $0.y - point.y) > 3 } ?? true
         lastHoverPoint = point
         guard !keyboardNavigated || moved else { return }
         keyboardNavigated = false

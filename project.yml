@@ -26,8 +26,8 @@ targets:
       properties:
         CFBundleDisplayName: TabCraft
         CFBundleName: TabCraft
-        CFBundleShortVersionString: "1.5.3"
-        CFBundleVersion: "12"
+        CFBundleShortVersionString: "1.5.4"
+        CFBundleVersion: "13"
         CFBundleIconFile: AppIcon
         LSUIElement: true
         LSMinimumSystemVersion: "14.0"
@@ -51,6 +51,8 @@ targets:
       # 纯逻辑测试直接复用源码，避免启动宿主 App。
       - path: Sources/Core/AppCompatibility.swift
       - path: Sources/Core/UpdateChecker.swift
+      - path: Sources/Core/HotkeyTypes.swift
+      - path: Sources/Core/WindowItem.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.izbagk.tabcraft.tests

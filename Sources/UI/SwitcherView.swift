@@ -221,6 +221,13 @@ struct SwitcherView: View {
                 Text("请确认已在系统设置中授予辅助功能权限")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+                Button("打开系统设置") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .controlSize(.small)
+                .padding(.top, 2)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if settings.layout == .vertical {
@@ -394,8 +401,14 @@ struct SwitcherView: View {
     private var footer: some View {
         // 只保留「关闭 / 取消」两个操作提示，中间窗口数量、右侧当前快捷键。
         ZStack {
-            Text(model.isLoading ? "正在读取…" : "\(model.items.count) \(settings.grouping == .app ? "个应用" : "个窗口")")
-                .fixedSize()
+            if let status = model.statusMessage {
+                Text(status)
+                    .foregroundStyle(.orange)
+                    .fixedSize()
+            } else {
+                Text(model.isLoading ? "正在读取…" : "\(model.items.count) \(settings.grouping == .app ? "个应用" : "个窗口")")
+                    .fixedSize()
+            }
 
             HStack(spacing: 12) {
                 if model.settings.quickCloseEnabled {

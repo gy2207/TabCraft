@@ -45,8 +45,17 @@ final class WindowEnumerator {
         return cachedItems
     }
 
-    func enumerate() async -> EnumerationResult {
-        let settings = SettingsStore.shared.settings
+    /// 该窗口号是否仍存在于 WindowServer（包括最小化与其它 Space 的窗口）。
+    /// 查询失败时按存在处理，避免因系统瞬时异常拦截正常切换。
+    nonisolated static func containsWindow(id: CGWindowID) -> Bool {
+        let options: CGWindowListOption = [.optionAll, .excludeDesktopElements]
+        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return true
+        }
+        return list.contains { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == id }
+    }
+
+    func enumerate() async -> EnumerationResult {        let settings = SettingsStore.shared.settings
         let usableApplications = regularApplications()
         let applicationByPID = Dictionary(uniqueKeysWithValues: usableApplications.map { ($0.processIdentifier, $0) })
 
@@ -66,6 +75,13 @@ final class WindowEnumerator {
         let axResult = await Self.fetchAXRecords(pids: axCandidatePIDs)
         let axRecordsByPID = axResult.records
 
+        // AX 对所有候选应用都“成功返回空窗口”，同时 WindowServer 里没有任何上屏窗口，
+        // 更像是锁屏、空间切换期间的系统性异常，而不是真的所有窗口都被关闭。
+        // 这种情况下不能把离屏窗口整批当幽灵删掉，否则面板会出现「没有可切换的窗口」。
+        let suspectAXUnavailable = !axCandidatePIDs.isEmpty
+            && axCandidatePIDs.allSatisfy { axResult.emptyPIDs.contains($0) }
+            && !surfaces.contains { $0.isOnScreen }
+
         // 按应用探测窗口能力：AX 能映射到真实窗口的应用视为 AX 可信，否则为不透明应用。
         let capabilitiesByPID: [pid_t: AppWindowCapability] = axRecordsByPID.reduce(into: [:]) { result, entry in
             let hasMapped = entry.value.contains { record in
@@ -84,7 +100,8 @@ final class WindowEnumerator {
 
             // AX 明确返回没有窗口时，WindowServer 里残留的离屏条目是 ⌘W 关闭后的幽灵窗口，直接丢弃。
             // 被 ⌘H 隐藏的应用本身就会返回空窗口列表，不能据此误删它的窗口。
-            if !window.isOnScreen, !application.isHidden, axResult.emptyPIDs.contains(window.pid) {
+            if !window.isOnScreen, !application.isHidden, !suspectAXUnavailable,
+               axResult.emptyPIDs.contains(window.pid) {
                 continue
             }
 

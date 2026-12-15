@@ -12,6 +12,7 @@ final class SwitcherController {
     private var hostingView: NSHostingView<SwitcherView>!
     private var currentWindows: [CGWindowID: SCWindow] = [:]
     private var refreshTask: Task<Void, Never>?
+    private var statusClearTask: Task<Void, Never>?
     private var thumbnailTask: Task<Void, Never>?
     private var loadingIndicatorTask: Task<Void, Never>?
     private var warmupTask: Task<Void, Never>?
@@ -299,12 +300,7 @@ final class SwitcherController {
 
     /// 按呼出方式过滤列表：.all 全部；.litOnly 只保留前台指示灯亮的窗口。
     private func filtered(_ items: [WindowItem], scope: ListScope) -> [WindowItem] {
-        switch scope {
-        case .all:
-            return items
-        case .litOnly:
-            return items.filter { $0.isOpenOnDesktop }
-        }
+        scope.apply(to: items)
     }
 
     private func loadThumbnails() {
@@ -362,27 +358,85 @@ final class SwitcherController {
     private func commit(at index: Int) {
         guard model.items.indices.contains(index) else { return }
         let item = model.items[index]
+
+        // 缓存列表可能已经过期（窗口刚被关闭）：切换前确认目标仍在，
+        // 否则会收起面板却什么都没发生，看起来像切换失败。
+        guard windowStillExists(item) else {
+            model.removeItem(at: index)
+            showStatus("该窗口已关闭")
+            positionPanel(rows: model.items.count, settings: model.settings)
+            if model.items.isEmpty {
+                refreshTask?.cancel()
+                refreshTask = Task { [weak self] in await self?.refresh() }
+            }
+            return
+        }
+
         hidePanel()
         // 主动放弃前台身份，否则切换器会一直占着激活状态，目标应用拿不到键盘焦点。
         NSApp.deactivate()
         // 等切换器面板完全收起后再激活目标，避免目标应用被仍处于 key 状态的窗口压制。
         Task { @MainActor in
-            WindowActions.activate(item)
+            let succeeded = WindowActions.activate(item)
+            guard !succeeded else { return }
+            // 激活失败：重新弹出面板并提示，避免用户以为已经切过去了。
+            guard !panel.isVisible else { return }
+            show(scope: currentScope, combo: nil)
+            showStatus("切换失败，请重试")
+        }
+    }
+
+    /// 切换前校验：应用级条目看进程是否还活着，真实窗口看 WindowServer 里是否还有该窗口。
+    private func windowStillExists(_ item: WindowItem) -> Bool {
+        if item.isAppOnly {
+            return item.app?.isTerminated == false
+        }
+        guard let window = item.app else { return false }
+        guard !window.isTerminated else { return false }
+        return WindowEnumerator.containsWindow(id: item.windowID)
+    }
+
+    private func showStatus(_ message: String) {
+        model.statusMessage = message
+        statusClearTask?.cancel()
+        statusClearTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(2500))
+            guard !Task.isCancelled else { return }
+            self?.model.statusMessage = nil
         }
     }
 
     private func minimize(at index: Int) {
         guard model.items.indices.contains(index) else { return }
-        WindowActions.minimize(model.items[index])
+        guard WindowActions.minimize(model.items[index]) else {
+            showStatus("无法最小化该窗口")
+            return
+        }
         model.removeItem(at: index)
         positionPanel(rows: model.items.count, settings: model.settings)
+        scheduleReconcile()
     }
 
     private func closeWindow(at index: Int) {
         guard model.items.indices.contains(index) else { return }
-        WindowActions.close(model.items[index])
+        guard WindowActions.close(model.items[index]) else {
+            showStatus("无法关闭该窗口")
+            return
+        }
         model.removeItem(at: index)
         positionPanel(rows: model.items.count, settings: model.settings)
+        scheduleReconcile()
+    }
+
+    /// 关闭 / 最小化后短暂延迟再对账，让列表与真实窗口保持一致
+    /// （例如关掉应用最后一个窗口后补出应用级条目）。
+    private func scheduleReconcile() {
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard let self, !Task.isCancelled, self.panel.isVisible else { return }
+            await self.refresh()
+        }
     }
 
     /// ⌘Delete：关闭当前选中窗口；选中的是无窗口应用条目时直接退出该应用。
@@ -393,6 +447,7 @@ final class SwitcherController {
             model.items[index].app?.terminate()
             model.removeItem(at: index)
             positionPanel(rows: model.items.count, settings: model.settings)
+            scheduleReconcile()
         } else {
             closeWindow(at: index)
         }

@@ -3,17 +3,20 @@ import ApplicationServices
 
 @MainActor
 enum WindowActions {
-    static func activate(_ item: WindowItem) {
+    /// 激活成功返回 true；找不到目标窗口 / 应用已退出等同步失败返回 false，供调用方提示用户。
+    @discardableResult
+    static func activate(_ item: WindowItem) -> Bool {
         // 本程序窗口：直接按窗口号把对应窗口提到最前。
         if item.pid == getpid() {
             NSApp.activate(ignoringOtherApps: true)
             if let window = NSApp.windows.first(where: { $0.windowNumber == Int(item.windowID) }) {
                 window.makeKeyAndOrderFront(nil)
-                return
+                return true
             }
+            return false
         }
 
-        guard let app = item.app else { return }
+        guard let app = item.app else { return false }
 
         app.unhide()
 
@@ -23,23 +26,33 @@ enum WindowActions {
 
         switch AppCompatibility.activationStrategy(hasAXElement: element != nil) {
         case .accessibility:
-            guard let element else { return }
+            guard let element else { return false }
             // 先恢复最小化窗口，否则后续设置焦点会被系统忽略。
             AXBridge.setBool(element, kAXMinimizedAttribute as CFString, false)
             app.activate()
             focus(element, on: app)
+            verifyLater(app: app, element: element)
+            return true
 
         case .dockItem:
             // 拿不到 AX 窗口的应用（如微信）：unhide 后模拟点击 Dock 图标，
             // 由 Dock 完成最小化恢复与跨 Space / 跨显示器切换，与用户点击 Dock 行为一致。
             app.activate()
-            if !pressDockItem(for: app), let window = resolveWindow(for: item) {
+            var succeeded = pressDockItem(for: app)
+            var fallbackElement: AXUIElement?
+            if !succeeded, let window = resolveWindow(for: item) {
                 focus(window, on: app)
+                fallbackElement = window
+                succeeded = true
             }
+            verifyLater(app: app, element: fallbackElement)
+            return succeeded
         }
+    }
 
-        // 激活由系统异步完成：稍后再确认前台应用与焦点窗口，
-        // 避免切换后焦点仍停留在切换器或上一个应用上。
+    /// 激活由系统异步完成：稍后再确认前台应用与焦点窗口，
+    /// 避免切换后焦点仍停留在切换器或上一个应用上。
+    private static func verifyLater(app: NSRunningApplication, element: AXUIElement?) {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(80))
             ensureFrontmost(app)
@@ -119,14 +132,21 @@ enum WindowActions {
         return false
     }
 
-    static func minimize(_ item: WindowItem) {
-        guard let element = item.axElement else { return }
+    @discardableResult
+    static func minimize(_ item: WindowItem) -> Bool {
+        guard let element = item.axElement ?? resolveWindow(for: item) else { return false }
         AXBridge.setBool(element, kAXMinimizedAttribute as CFString, true)
+        return true
     }
 
-    static func close(_ item: WindowItem) {
-        guard let element = item.axElement,
-              let closeButton = AXBridge.element(element, kAXCloseButtonAttribute as CFString) else { return }
+    /// 关闭成功返回 true；拿不到窗口或关闭按钮时返回 false，调用方据此保留条目并提示。
+    @discardableResult
+    static func close(_ item: WindowItem) -> Bool {
+        guard let element = item.axElement ?? resolveWindow(for: item),
+              let closeButton = AXBridge.element(element, kAXCloseButtonAttribute as CFString) else {
+            return false
+        }
         AXBridge.press(closeButton)
+        return true
     }
 }
