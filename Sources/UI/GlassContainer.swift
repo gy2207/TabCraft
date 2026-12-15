@@ -37,8 +37,9 @@ struct GlassContainer<Content: View>: NSViewRepresentable {
             glass.cornerRadius = cornerRadius
             glass.style = liquidClear ? .clear : .regular
             glass.tintColor = tint
-            if #available(macOS 27.0, *) {
-                glass.effectIsInteractive = false
+            // 不同 SDK 版本对 effectIsInteractive 的可用性不一致，用运行时特性检测兼容。
+            if glass.responds(to: Selector(("setEffectIsInteractive:"))) {
+                glass.setValue(false, forKey: "effectIsInteractive")
             }
             glass.translatesAutoresizingMaskIntoConstraints = false
             glass.contentView = hosting
