@@ -24,6 +24,7 @@ struct HotkeyRecorderView: View {
                     isRecording ? stopRecording() : startRecording()
                 }
                 .buttonStyle(.bordered)
+                .controlSize(.small)
 
                 Button("恢复默认") {
                     combo = defaultCombo
@@ -33,20 +34,20 @@ struct HotkeyRecorderView: View {
             }
 
             if combo.modifierFlags.contains(.command) {
-                Picker("Command 键", selection: $combo.commandSide) {
-                    Text("左右都触发").tag(CommandSide.any)
-                    Text("仅左 ⌘").tag(CommandSide.left)
-                    Text("仅右 ⌘").tag(CommandSide.right)
+                HStack(spacing: 8) {
+                    Text("Command 键")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Picker("", selection: $combo.commandSide) {
+                        Text("左右都触发").tag(CommandSide.any)
+                        Text("仅左 ⌘").tag(CommandSide.left)
+                        Text("仅右 ⌘").tag(CommandSide.right)
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .font(.system(size: 12))
+                    .frame(width: 120)
                 }
-                .pickerStyle(.menu)
-                .font(.system(size: 11))
-            }
-
-            if combo.isCommandTab && !SystemCmdTabTakeover.isDisabled() {
-                Text("⚠︎ 系统 Cmd+Tab 由 Dock 优先处理；请在下方的快捷键设置中开启「接管系统 ⌘Tab」。")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .onDisappear {
@@ -141,6 +142,7 @@ struct ReverseKeyRecorderView: View {
                 isRecording ? stopRecording() : startRecording()
             }
             .buttonStyle(.bordered)
+            .controlSize(.small)
 
             Button("恢复默认") {
                 keyCode = 50

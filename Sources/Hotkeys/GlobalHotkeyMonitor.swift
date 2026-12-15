@@ -342,8 +342,10 @@ final class GlobalHotkeyMonitor {
         if isBegin {
             activeCombo = combo
             activeScope = scope
+            // 代号只在会话开始时推进：一次会话里的每次切换都必须送达，
+            // 否则快速连按时后来的按键会被当成过期事件丢掉。
+            sessionGeneration += 1
         }
-        sessionGeneration += 1
         let generation = sessionGeneration
         DispatchQueue.main.async { [weak self] in
             guard let self, self.sessionGeneration == generation else { return }

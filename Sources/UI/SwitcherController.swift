@@ -215,8 +215,8 @@ final class SwitcherController {
     func showSettings() {
         if settingsWindow == nil {
             let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-            let width = min(740, visible.width - 80)
-            let height = min(560, visible.height - 80)
+            let width = min(760, visible.width - 80)
+            let height = min(580, visible.height - 80)
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                 styleMask: [.titled, .closable, .miniaturizable],
@@ -279,6 +279,15 @@ final class SwitcherController {
         guard !Task.isCancelled, panel.isVisible else { return }
 
         let items = filtered(result.items, scope: currentScope)
+        // 枚举偶尔拿不到辅助功能数据而返回空列表；此时若直接覆盖，面板会突然变成
+        // 「没有可切换的窗口」，期间按下的切换键也无处可去。保留已有列表更稳妥。
+        if items.isEmpty, !model.items.isEmpty, !AXBridge.isTrusted(prompt: false) {
+            model.isLoading = false
+            model.showsLoadingSpinner = false
+            positionPanel(rows: model.items.count, settings: model.settings)
+            loadThumbnails()
+            return
+        }
         loadingIndicatorTask?.cancel()
         loadingIndicatorTask = nil
         currentWindows = [:]
