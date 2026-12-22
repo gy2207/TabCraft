@@ -40,6 +40,8 @@ final class SwitcherController {
         model.onMinimize = { [weak self] index in self?.minimize(at: index) }
         model.onClose = { [weak self] index in self?.closeWindow(at: index) }
         model.onCancel = { [weak self] in self?.cancel() }
+        model.onPanelDrag = { [weak self] in self?.dragPanel() }
+        model.onPanelDragEnd = { [weak self] in self?.endPanelDrag() }
 
         resignObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification,
@@ -157,6 +159,8 @@ final class SwitcherController {
     }
 
     func hidePanel() {
+        rememberPanelOffsetIfDragged()
+        endPanelDrag()
         panel.orderOut(nil)
         panel.alphaValue = 1
         pendingInitialBackward = false
@@ -502,13 +506,84 @@ final class SwitcherController {
         width = min(width, visible.width - 60)
         height = min(height, visible.height - 60)
 
+        // 纵向排列允许拖动面板：位置按「屏幕中心 + 偏移」还原，并夹在可见区域内。
+        let isVertical = settings.layout == .vertical
+        var centerX = visible.midX
+        var centerY = visible.midY
+        if isVertical {
+            let offset = PanelPosition.offset
+            centerX += offset.x
+            centerY += offset.y
+            centerX = min(max(centerX, visible.minX + width / 2), visible.maxX - width / 2)
+            centerY = min(max(centerY, visible.minY + height / 2), visible.maxY - height / 2)
+            if width >= visible.width { centerX = visible.midX }
+            if height >= visible.height { centerY = visible.midY }
+        }
+        panel.isMovableByWindowBackground = false
+
         let frame = NSRect(
-            x: visible.midX - width / 2,
-            y: visible.midY - height / 2,
+            x: centerX - width / 2,
+            y: centerY - height / 2,
             width: width,
             height: height
         )
         panel.setFrame(frame, display: true)
+    }
+
+    // MARK: - 拖动记忆
+
+    /// 拖动起点的鼠标位置与面板原点，用来把面板跟手移动。
+    private var dragStartMouse: CGPoint?
+    private var dragStartOrigin: CGPoint?
+    private let guideOverlay = PanelGuideOverlay()
+
+    /// 纵向排列下按住面板拖动：只移动窗口，拖动期间显示屏幕中心的虚线指示线。
+    func dragPanel() {
+        guard panel.isVisible, model.settings.layout == .vertical else { return }
+        let mouse = NSEvent.mouseLocation
+        if let startMouse = dragStartMouse, let startOrigin = dragStartOrigin {
+            var origin = CGPoint(
+                x: startOrigin.x + mouse.x - startMouse.x,
+                y: startOrigin.y + mouse.y - startMouse.y
+            )
+            let visible = (panel.screen ?? screenUnderMouse()).visibleFrame
+            let size = panel.frame.size
+
+            // 靠近屏幕中心 8pt 内吸附，再由指示线变亮做反馈。
+            let snapTolerance: CGFloat = 8
+            let centerX = origin.x + size.width / 2
+            let centerY = origin.y + size.height / 2
+            let snapsX = abs(centerX - visible.midX) <= snapTolerance
+            let snapsY = abs(centerY - visible.midY) <= snapTolerance
+            if snapsX { origin.x = visible.midX - size.width / 2 }
+            if snapsY { origin.y = visible.midY - size.height / 2 }
+
+            // 始终让面板留在当前屏幕可见区域内。
+            origin.x = min(max(origin.x, visible.minX), max(visible.maxX - size.width, visible.minX))
+            origin.y = min(max(origin.y, visible.minY), max(visible.maxY - size.height, visible.minY))
+            panel.setFrameOrigin(origin)
+            guideOverlay.setSnapped(x: snapsX, y: snapsY)
+        } else {
+            dragStartMouse = mouse
+            dragStartOrigin = panel.frame.origin
+            guideOverlay.show(on: panel.screen ?? screenUnderMouse())
+        }
+    }
+
+    func endPanelDrag() {
+        dragStartMouse = nil
+        dragStartOrigin = nil
+        guideOverlay.hide()
+    }
+
+    /// 纵向排列下拖动过面板后，收起时记住相对屏幕中心的位置，下次唤出沿用。
+    private func rememberPanelOffsetIfDragged() {
+        guard model.settings.layout == .vertical, panel.isVisible else { return }
+        let visible = (panel.screen ?? screenUnderMouse()).visibleFrame
+        let dx = panel.frame.midX - visible.midX
+        let dy = panel.frame.midY - visible.midY
+        guard abs(dx) > 1 || abs(dy) > 1 else { return }
+        PanelPosition.offset = CGPoint(x: dx, y: dy)
     }
 
     private func screenUnderMouse() -> NSScreen {

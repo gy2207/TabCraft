@@ -147,6 +147,16 @@ extension SettingsView {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                 }
+                CardDivider()
+                SettingRow(
+                    title: "面板位置",
+                    info: "纵向排列下按住面板即可拖动；这里可以把它恢复到屏幕居中。"
+                ) {
+                    Button("恢复居中") {
+                        PanelPosition.reset()
+                    }
+                    .controlSize(.small)
+                }
             }
 
             group("缩放") {

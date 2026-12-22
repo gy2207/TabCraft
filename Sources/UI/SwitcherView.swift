@@ -169,7 +169,16 @@ struct SwitcherView: View {
             }
             .id("\(settings.glassKind.rawValue)-\(settings.liquidStyleClear)-\(settings.tint.rawValue)")
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            // 纵向排列下可拖动面板；横向排列不接管拖动，保持原有手感。
+            .gesture(panelDragGesture, including: settings.layout == .vertical ? .all : .subviews)
         }
+    }
+
+    private var panelDragGesture: some Gesture {
+        DragGesture(minimumDistance: 3)
+            .onChanged { _ in model.dragPanel() }
+            .onEnded { _ in model.endPanelDrag() }
     }
 
     private func panelCornerRadius(height: CGFloat) -> CGFloat {

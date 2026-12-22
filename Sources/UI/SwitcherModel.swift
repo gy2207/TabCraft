@@ -24,6 +24,17 @@ final class SwitcherModel {
     var onMinimize: ((Int) -> Void)?
     var onClose: ((Int) -> Void)?
     var onCancel: (() -> Void)?
+    /// 纵向排列下拖动面板：进行中与结束。
+    var onPanelDrag: (() -> Void)?
+    var onPanelDragEnd: (() -> Void)?
+
+    func dragPanel() {
+        onPanelDrag?()
+    }
+
+    func endPanelDrag() {
+        onPanelDragEnd?()
+    }
 
     var selectedID: String? {
         items.indices.contains(selectedIndex) ? items[selectedIndex].id : nil
