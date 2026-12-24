@@ -44,8 +44,43 @@ enum SortMode: String, Codable, CaseIterable, Identifiable {
     var title: String { self == .recent ? "最近使用" : "按应用名称" }
 }
 
-enum LayoutOrientation: String, Codable, CaseIterable, Identifiable {
-    case vertical
+/// 呼出面板后的输入方式：搜索关键词过滤、按应用字母直接跳转，或完全关闭输入。
+enum InputMode: String, Codable, CaseIterable, Identifiable {
+    case search
+    case quickKey
+    case off
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .search: return "搜索"
+        case .quickKey: return "字母直达"
+        case .off: return "关闭"
+        }
+    }
+}
+
+/// 面板出现的位置：跟随鼠标所在屏幕、固定主屏幕，或回到上次拖动的位置。
+enum PanelScreenMode: String, Codable, CaseIterable, Identifiable {
+    case mouse
+    case mouseRemembering
+    case main
+    case lastPosition
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .mouse: return "跟随鼠标"
+        case .mouseRemembering: return "屏幕记忆"
+        case .main: return "主屏幕"
+        case .lastPosition: return "上次位置"
+        }
+    }
+}
+
+enum LayoutOrientation: String, Codable, CaseIterable, Identifiable {    case vertical
     case horizontal
 
     var id: String { rawValue }
@@ -129,12 +164,18 @@ struct AppSettings: Codable {
     var cornerRadius: Double = 22
     var focusStyle: FocusStyle = .light
     var layout: LayoutOrientation = .vertical
+    /// 面板出现在哪块屏幕。
+    var panelScreenMode: PanelScreenMode = .mouse
     var displayStyle: DisplayStyle = .thumbnail
     /// 100 为标准大小，范围 70–150，按百分比缩放图标、文字与面板。
     var displayScalePercent: Int = 100
     var showFrontmostIndicator: Bool = true
+    /// 列表里排除呼出面板前正在使用的那个窗口。
+    var hideCurrentWindow: Bool = false
     /// 面板打开时，按住 ⌘ 再按 Delete 快速关闭当前选中项。
     var quickCloseEnabled: Bool = true
+    /// 左右 ⌘ 同时按下时，松开修饰键不再收起面板，方便脱手操作。
+    var holdPanelWithBothCommands: Bool = false
     var isEnabled: Bool = true
     /// 是否在菜单栏显示图标。
     var showInMenuBar: Bool = true
@@ -143,6 +184,10 @@ struct AppSettings: Codable {
     /// 是否开机自启动。
     var launchAtLogin: Bool = false
     var grouping: GroupingMode = .window
+    /// 呼出后输入的处理方式：搜索关键词或按字母直达。
+    var inputMode: InputMode = .search
+    /// 字母直达时，只有一个候选的字母按下即切换，不再进入收窄列表。
+    var quickKeyDirectSwitch: Bool = true
     var panelWidth: Double = 460
     var panelHeight: Double = 600
     var thumbnailWidth: Double = 190
@@ -181,10 +226,13 @@ struct AppSettings: Codable {
         cornerRadius = try container.decodeIfPresent(Double.self, forKey: .cornerRadius) ?? fallback.cornerRadius
         focusStyle = try container.decodeIfPresent(FocusStyle.self, forKey: .focusStyle) ?? fallback.focusStyle
         layout = try container.decodeIfPresent(LayoutOrientation.self, forKey: .layout) ?? fallback.layout
+        panelScreenMode = try container.decodeIfPresent(PanelScreenMode.self, forKey: .panelScreenMode) ?? fallback.panelScreenMode
         displayStyle = try container.decodeIfPresent(DisplayStyle.self, forKey: .displayStyle) ?? fallback.displayStyle
         displayScalePercent = try container.decodeIfPresent(Int.self, forKey: .displayScalePercent) ?? fallback.displayScalePercent
         showFrontmostIndicator = try container.decodeIfPresent(Bool.self, forKey: .showFrontmostIndicator) ?? fallback.showFrontmostIndicator
+        hideCurrentWindow = try container.decodeIfPresent(Bool.self, forKey: .hideCurrentWindow) ?? fallback.hideCurrentWindow
         quickCloseEnabled = try container.decodeIfPresent(Bool.self, forKey: .quickCloseEnabled) ?? fallback.quickCloseEnabled
+        holdPanelWithBothCommands = try container.decodeIfPresent(Bool.self, forKey: .holdPanelWithBothCommands) ?? fallback.holdPanelWithBothCommands
         if !container.contains(.displayScalePercent),
            let legacy = try? decoder.container(keyedBy: LegacyDisplayScaleKeys.self),
            let value = try? legacy.decodeIfPresent(String.self, forKey: .displayScale) {
@@ -196,6 +244,8 @@ struct AppSettings: Codable {
         showInDock = try container.decodeIfPresent(Bool.self, forKey: .showInDock) ?? (!showInMenuBar)
         launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? fallback.launchAtLogin
         grouping = try container.decodeIfPresent(GroupingMode.self, forKey: .grouping) ?? fallback.grouping
+        inputMode = try container.decodeIfPresent(InputMode.self, forKey: .inputMode) ?? .search
+        quickKeyDirectSwitch = try container.decodeIfPresent(Bool.self, forKey: .quickKeyDirectSwitch) ?? fallback.quickKeyDirectSwitch
         panelWidth = try container.decodeIfPresent(Double.self, forKey: .panelWidth) ?? fallback.panelWidth
         panelHeight = try container.decodeIfPresent(Double.self, forKey: .panelHeight) ?? fallback.panelHeight
         thumbnailWidth = try container.decodeIfPresent(Double.self, forKey: .thumbnailWidth) ?? fallback.thumbnailWidth

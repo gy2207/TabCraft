@@ -61,15 +61,23 @@ struct DisplayMetrics {
     var thumbnailSubtitleFont: CGFloat { 11 * factor }
 
     // 纵向：仅图标
-    var iconRowHeight: CGFloat { 64 * factor }
-    var iconRowIcon: CGFloat { 34 * factor }
+    var iconRowHeight: CGFloat { 72 * factor }
+    var iconRowIcon: CGFloat { 42 * factor }
     var iconRowTitleFont: CGFloat { 12 * factor }
     var iconRowSubtitleFont: CGFloat { 10 * factor }
 
     // 横向：缩略图卡片
-    var cardWidth: CGFloat { 200 * factor }
-    var cardTitleFont: CGFloat { 11 * factor }
-    var cardSubtitleFont: CGFloat { 10 * factor }
+    var cardWidth: CGFloat { 260 * factor }
+    /// 卡片撑满可用宽度时的上限，避免只有一两个窗口时出现巨大的单张卡片。
+    var maxCardWidth: CGFloat { 380 * factor }
+    var cardTitleFont: CGFloat { 18 * factor }
+    var cardSubtitleFont: CGFloat { 14 * factor }
+    /// 缩略图下方文字区的高度（内边距 + 标题 + 间距 + 应用名），字号变大后要一起放大。
+    var cardChrome: CGFloat { 65 * factor }
+
+    /// 网格的边距与间距，视图与控制器共用同一份数值，避免面板尺寸和实际排布对不上。
+    static let gridSpacing: CGFloat = 8
+    static let gridHorizontalPadding: CGFloat = 24
 
     var cardHeight: CGFloat {
         cardHeight(forWidth: cardWidth)
@@ -77,16 +85,17 @@ struct DisplayMetrics {
 
     /// 横向缩略图卡片按实际宽度等比缩放，用于条目多时收纳进一个面板。
     func cardHeight(forWidth width: CGFloat) -> CGFloat {
-        width * 0.62 + 62
+        width * 0.62 + cardChrome
     }
 
-    /// 横向缩略图网格：一行放不下就换行；整体高度仍超出时再等比缩小卡片。
+    /// 横向缩略图网格：一行放不下就换行；整体高度仍超出时再等比缩小卡片，
+    /// 最后把卡片放大到接近撑满可用空间，避免两侧出现大片空白。
     func thumbnailGrid(
         count: Int,
         maxWidth: CGFloat,
         maxHeight: CGFloat,
-        spacing: CGFloat = 6,
-        horizontalPadding: CGFloat = 20,
+        spacing: CGFloat = DisplayMetrics.gridSpacing,
+        horizontalPadding: CGFloat = DisplayMetrics.gridHorizontalPadding,
         verticalChrome: CGFloat = 50
     ) -> ThumbnailGridLayout {
         let count = max(count, 1)
@@ -94,38 +103,31 @@ struct DisplayMetrics {
         // ThumbnailCard 自身带 8pt 内边距，排布时要把两侧内边距计入总宽，否则最外侧卡片会被面板裁切。
         let cardInset: CGFloat = 16
         var cardWidth = self.cardWidth
+        var rows = 1
+        var columns = 1
 
-        for _ in 0..<4 {
+        for _ in 0..<6 {
             let maxColumns = max(1, Int((maxWidth - horizontalPadding + spacing) / (cardWidth + cardInset + spacing)))
-            let rows = Int(ceil(Double(count) / Double(maxColumns)))
+            rows = Int(ceil(Double(count) / Double(maxColumns)))
             // 行数确定后把卡片均匀分配到每一行，避免最后一行只剩一两个。
-            let columns = max(1, Int(ceil(Double(count) / Double(rows))))
-            let width = min(
-                CGFloat(columns) * (cardWidth + cardInset) + CGFloat(columns - 1) * spacing + horizontalPadding,
-                maxWidth
-            )
+            columns = max(1, Int(ceil(Double(count) / Double(rows))))
             let height = CGFloat(rows) * (cardHeight(forWidth: cardWidth) + cardInset)
                 + CGFloat(max(rows - 1, 0)) * spacing
                 + verticalChrome
 
-            if height <= maxHeight || cardWidth <= minCardWidth {
-                return ThumbnailGridLayout(
-                    columns: columns,
-                    rows: rows,
-                    cardWidth: cardWidth,
-                    width: width,
-                    height: min(height, maxHeight)
-                )
-            }
+            if height <= maxHeight || cardWidth <= minCardWidth { break }
 
             let usableHeight = max(maxHeight - verticalChrome, 120)
             let contentHeight = max(height - verticalChrome, 1)
             cardWidth = max(minCardWidth, cardWidth * usableHeight / contentHeight * 0.98)
         }
 
-        let maxColumns = max(1, Int((maxWidth - horizontalPadding + spacing) / (cardWidth + cardInset + spacing)))
-        let rows = Int(ceil(Double(count) / Double(maxColumns)))
-        let columns = max(1, Int(ceil(Double(count) / Double(rows))))
+        // 行数确定后把卡片放大到可用空间：宽度用满、高度不溢出。
+        let widthBudget = (maxWidth - horizontalPadding - CGFloat(columns - 1) * spacing) / CGFloat(columns) - cardInset
+        let heightBudget = ((maxHeight - verticalChrome - CGFloat(max(rows - 1, 0)) * spacing) / CGFloat(rows)
+            - cardInset - cardChrome) / 0.62
+        cardWidth = max(minCardWidth, min(min(widthBudget, heightBudget), maxCardWidth))
+
         return ThumbnailGridLayout(
             columns: columns,
             rows: rows,
@@ -134,7 +136,12 @@ struct DisplayMetrics {
                 CGFloat(columns) * (cardWidth + cardInset) + CGFloat(columns - 1) * spacing + horizontalPadding,
                 maxWidth
             ),
-            height: maxHeight
+            height: min(
+                CGFloat(rows) * (cardHeight(forWidth: cardWidth) + cardInset)
+                    + CGFloat(max(rows - 1, 0)) * spacing
+                    + verticalChrome,
+                maxHeight
+            )
         )
     }
 
@@ -170,8 +177,8 @@ struct SwitcherView: View {
             .id("\(settings.glassKind.rawValue)-\(settings.liquidStyleClear)-\(settings.tint.rawValue)")
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            // 纵向排列下可拖动面板；横向排列不接管拖动，保持原有手感。
-            .gesture(panelDragGesture, including: settings.layout == .vertical ? .all : .subviews)
+            // 纵向与横向都允许拖走面板；子视图（图标、卡片）仍能收到点击与悬停。
+            .gesture(panelDragGesture, including: .all)
         }
     }
 
@@ -220,6 +227,18 @@ struct SwitcherView: View {
             } else {
                 Color.clear
             }
+        } else if model.items.isEmpty && !model.query.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 24, weight: .light))
+                    .foregroundStyle(.secondary)
+                Text("没有匹配的窗口")
+                    .font(.system(size: 13, weight: .medium))
+                Text("⌫ 删除字符，⎋ 清空关键词")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.items.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: "rectangle.on.rectangle.slash")
@@ -271,6 +290,7 @@ struct SwitcherView: View {
                         isOpen: item.isOpenOnDesktop,
                         showsIndicator: settings.showFrontmostIndicator,
                         thumbnail: model.thumbnails[item.id],
+                        quickKey: model.quickKeys[item.id],
                         settings: settings,
                         rowHeight: rowHeight,
                         onActivate: { model.activate(index) },
@@ -313,6 +333,7 @@ struct SwitcherView: View {
                         focusStyle: settings.focusStyle,
                         cornerRadius: CGFloat(settings.cornerRadius),
                         percent: settings.displayScalePercent,
+                        quickKey: model.quickKeys[item.id],
                         onActivate: { model.activate(index) }
                     )
                     .onContinuousHover(coordinateSpace: .local) { phase in
@@ -333,7 +354,8 @@ struct SwitcherView: View {
 
     private var horizontalList: some View {
         GeometryReader { geometry in
-            let spacing: CGFloat = 6
+            let spacing = DisplayMetrics.gridSpacing
+            let edge = DisplayMetrics.gridHorizontalPadding / 2
             let layout = DisplayMetrics(percent: settings.displayScalePercent).thumbnailGrid(
                 count: model.items.count,
                 maxWidth: geometry.size.width,
@@ -358,6 +380,7 @@ struct SwitcherView: View {
                                 focusStyle: settings.focusStyle,
                                 cornerRadius: CGFloat(settings.cornerRadius),
                                 percent: settings.displayScalePercent,
+                                quickKey: model.quickKeys[entry.element.id],
                                 onActivate: { model.activate(entry.offset) }
                             )
                             .onContinuousHover(coordinateSpace: .local) { phase in
@@ -369,8 +392,8 @@ struct SwitcherView: View {
                     }
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 10)
+            .padding(.horizontal, edge)
+            .padding(.vertical, edge)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
     }
@@ -392,6 +415,9 @@ struct SwitcherView: View {
                         focusStyle: settings.focusStyle,
                         cornerRadius: CGFloat(settings.cornerRadius),
                         percent: settings.displayScalePercent,
+                        quickKey: model.quickKeys[item.id],
+                        // 输入关闭时退回系统切换器的手感：只显示焦点下的应用名。
+                        showsAllNames: settings.inputMode != .off,
                         onActivate: { model.activate(index) }
                     )
                     .onContinuousHover(coordinateSpace: .local) { phase in
@@ -408,41 +434,89 @@ struct SwitcherView: View {
     }
 
     private var footer: some View {
-        // 只保留「关闭 / 取消」两个操作提示，中间窗口数量、右侧当前快捷键。
-        ZStack {
-            if let status = model.statusMessage {
-                Text(status)
-                    .foregroundStyle(.orange)
-                    .fixedSize()
+        // 三段式横排：左侧操作提示、中间计数、右侧当前快捷键，用 Spacer 隔开避免文字互相覆盖。
+        HStack(spacing: 12) {
+            if model.settings.quickCloseEnabled {
+                Text("⌘⌫ 关闭")
+            }
+            if settings.layout == .horizontal {
+                // 横向面板更宽，把三个窗口操作键都列出来。
+                Text("⌃⌘W 关窗")
+                Text("⌃⌘M 最小化")
+                Text("⌃⌘H 隐藏")
             } else {
-                Text(model.isLoading ? "正在读取…" : "\(model.items.count) \(settings.grouping == .app ? "个应用" : "个窗口")")
-                    .fixedSize()
+                Text("⌃⌘W 关窗")
             }
+            Text("⎋ 取消")
 
-            HStack(spacing: 12) {
-                if model.settings.quickCloseEnabled {
-                    Text("⌘⌫ 关闭")
-                }
-                Text("⎋ 取消")
+            Spacer(minLength: 8)
 
-                Spacer(minLength: 12)
+            footerStatus
+                .fixedSize()
 
-                Text(model.activeHotkeyLabel.isEmpty ? settings.hotkey.displayString : model.activeHotkeyLabel)
-                    .font(.system(size: 10, weight: .medium, design: .rounded))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.white.opacity(0.1)))
-                    .fixedSize()
-            }
+            Spacer(minLength: 8)
+
+            Text(model.activeHotkeyLabel.isEmpty ? settings.hotkey.displayString : model.activeHotkeyLabel)
+                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Color.white.opacity(0.1)))
+                .fixedSize()
         }
         .font(.system(size: 10))
         .foregroundStyle(.secondary)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
     }
+
+    /// 底部中间的实时状态：操作提示文字、当前关键词或窗口计数。
+    @ViewBuilder
+    private var footerStatus: some View {
+        if let status = model.statusMessage {
+            Text(status)
+                .foregroundStyle(.orange)
+        } else if !model.query.isEmpty {
+            HStack(spacing: 4) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 9, weight: .medium))
+                Text(model.query)
+                    .foregroundStyle(.primary)
+            }
+        } else {
+            Text(model.isLoading ? "正在读取…" : "\(model.items.count) \(settings.grouping == .app ? "个应用" : "个窗口")")
+        }
+    }
 }
 
 // MARK: - 子视图
+
+/// 字母直达模式下的角标；letter 为空时不占位。
+struct QuickKeyBadge: View {
+    let letter: String?
+    /// 角标本身的边长与离图标边缘的间距；负值让角标探出图标边界。
+    var size: CGFloat = 20
+    var inset: CGFloat = -8
+
+    var body: some View {
+        if let letter {
+            Text(letter.uppercased())
+                .font(.system(size: size * 0.54, weight: .bold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.95))
+                .frame(width: size, height: size)
+                .background(
+                    RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+                        .fill(Color.black.opacity(0.7))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+                )
+                .padding(inset)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+        }
+    }
+}
 
 private struct GlassSelection: View {
     let cornerRadius: CGFloat
@@ -565,6 +639,7 @@ private struct WindowRow: View {
     let isOpen: Bool
     let showsIndicator: Bool
     let thumbnail: NSImage?
+    let quickKey: String?
     let settings: AppSettings
     let rowHeight: CGFloat
     let onActivate: () -> Void
@@ -596,6 +671,9 @@ private struct WindowRow: View {
                 width: thumbnailWidth,
                 height: thumbnailHeight
             )
+            .overlay(alignment: .bottomTrailing) {
+                QuickKeyBadge(letter: quickKey)
+            }
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(item.displayTitle)
@@ -683,26 +761,36 @@ private struct IconRow: View {
     let focusStyle: FocusStyle
     let cornerRadius: CGFloat
     let percent: Int
+    let quickKey: String?
     let onActivate: () -> Void
 
     @State private var isHovered = false
 
     private var metrics: DisplayMetrics { DisplayMetrics(percent: percent) }
 
+    private var iconSize: CGFloat {
+        min(metrics.iconRowIcon, rowHeight - 18)
+    }
+
+    @ViewBuilder
+    private var iconView: some View {
+        if let icon = item.appIcon {
+            Image(nsImage: icon)
+                .resizable()
+                .frame(width: iconSize, height: iconSize)
+        } else {
+            Image(systemName: "macwindow")
+                .font(.system(size: iconSize * 0.55))
+                .frame(width: iconSize, height: iconSize)
+        }
+    }
+
     var body: some View {
         HStack(spacing: 10) {
-            if let icon = item.appIcon {
-                Image(nsImage: icon)
-                    .resizable()
-                    .frame(
-                        width: min(metrics.iconRowIcon, rowHeight - 18),
-                        height: min(metrics.iconRowIcon, rowHeight - 18)
-                    )
-            } else {
-                Image(systemName: "macwindow")
-                    .font(.system(size: metrics.iconRowIcon * 0.55))
-                    .frame(width: metrics.iconRowIcon, height: metrics.iconRowIcon)
-            }
+            iconView
+                .overlay(alignment: .bottomTrailing) {
+                    QuickKeyBadge(letter: quickKey, size: 17, inset: -6)
+                }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.displayTitle)
@@ -765,9 +853,27 @@ private struct IconBarItem: View {
     let focusStyle: FocusStyle
     let cornerRadius: CGFloat
     let percent: Int
+    let quickKey: String?
+    /// 是否给所有条目显示应用名；关闭时为「只显示焦点项」的系统切换器样式。
+    let showsAllNames: Bool
     let onActivate: () -> Void
 
     private var bar: IconBarMetrics { IconBarMetrics(percent: percent) }
+
+    private var iconView: some View {
+        Group {
+            if let icon = item.appIcon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .frame(width: iconSize, height: iconSize)
+                    .shadow(color: .black.opacity(0.22), radius: 3, y: 2)
+            } else {
+                Image(systemName: "macwindow")
+                    .font(.system(size: iconSize * 0.4))
+                    .frame(width: iconSize, height: iconSize)
+            }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -781,16 +887,10 @@ private struct IconBarItem: View {
                         .frame(width: iconSize + bar.ringInset, height: iconSize + bar.ringInset)
                 }
 
-                if let icon = item.appIcon {
-                    Image(nsImage: icon)
-                        .resizable()
-                        .frame(width: iconSize, height: iconSize)
-                        .shadow(color: .black.opacity(0.22), radius: 3, y: 2)
-                } else {
-                    Image(systemName: "macwindow")
-                        .font(.system(size: iconSize * 0.4))
-                        .frame(width: iconSize, height: iconSize)
-                }
+                iconView
+                    .overlay(alignment: .bottomTrailing) {
+                        QuickKeyBadge(letter: quickKey)
+                    }
             }
             .frame(width: iconSize + bar.ringInset, height: iconSize + bar.ringInset)
             // 指示灯画在选中框内部的下沿，紧贴图标底边，不额外占用布局高度。
@@ -806,12 +906,15 @@ private struct IconBarItem: View {
             Color.clear
                 .frame(width: iconSize + bar.ringInset, height: bar.indicatorSlot)
 
-            Text(isSelected ? item.appName : " ")
-                .font(.system(size: bar.labelFont, weight: .semibold))
+            // 有输入（搜索 / 字母直达）时常显名称方便定位；输入关闭时只显示焦点项，贴近系统切换器。
+            Text(isSelected || showsAllNames ? item.appName : " ")
+                .font(.system(size: bar.labelFont, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                 .lineLimit(1)
+                .truncationMode(.tail)
                 .frame(width: iconSize + bar.ringInset, height: bar.labelHeight)
                 .padding(.top, bar.labelSpacing)
-                .opacity(isSelected ? 1 : 0)
+                .opacity(isSelected ? 1 : (showsAllNames ? 0.8 : 0))
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onActivate)
@@ -832,6 +935,7 @@ private struct ThumbnailCard: View {
     let focusStyle: FocusStyle
     let cornerRadius: CGFloat
     let percent: Int
+    let quickKey: String?
     let onActivate: () -> Void
 
     private var metrics: DisplayMetrics { DisplayMetrics(percent: percent) }
@@ -844,6 +948,9 @@ private struct ThumbnailCard: View {
                 width: width,
                 height: width * 0.62
             )
+            .overlay(alignment: .bottomTrailing) {
+                QuickKeyBadge(letter: quickKey)
+            }
 
             Text(item.displayTitle)
                 .font(.system(size: metrics.cardTitleFont, weight: .medium))

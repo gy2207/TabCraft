@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activityToken: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 运行信息从启动开始计时（采样只在设置窗口可见时进行）。
+        RuntimeStats.shared.prime()
         // 常驻后台的辅助工具会被 App Nap 降频，空闲一段时间后第一次唤起明显变慢。
         activityToken = ProcessInfo.processInfo.beginActivity(
             options: .userInitiated,
@@ -31,7 +33,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkey.onAdvance = { [weak self] backward in self?.switcher?.moveSelection(backward: backward) }
         hotkey.onCommit = { [weak self] in self?.switcher?.commitSelection() }
         hotkey.onCancel = { [weak self] in self?.switcher?.cancel() }
-        hotkey.onQuickClose = { [weak self] in self?.switcher?.quickCloseSelected() }
+        // 面板打开期间所有按键都在事件点击层交回面板，系统快捷键不会跟着一起触发。
+        hotkey.onSessionKey = { [weak self] keyCode, characters, modifiers in
+            self?.switcher?.handlePanelKey(
+                keyCode: keyCode,
+                characters: characters,
+                modifierFlags: modifiers
+            ) ?? false
+        }
         hotkey.start()
 
         switcher.onSessionEnd = { [weak hotkey] in hotkey?.endSession() }
@@ -57,6 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let settingsObserver {
             NotificationCenter.default.removeObserver(settingsObserver)
         }
+        // 彻底退出时清掉运行期生成的预览图，磁盘上不留任何窗口画面。
+        ThumbnailStore.shared.clearDisk()
     }
 
     /// 重新打开 App（点击 Dock 图标或从访达启动）时直接进入偏好设置，避免没有窗口可用。

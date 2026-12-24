@@ -50,6 +50,120 @@ extension SettingsView {
                     updateDetailRow
                 }
             }
+
+            group("作者") {
+                HStack(spacing: 12) {
+                    authorAvatar
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("gy2207")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("TabCraft 的作者")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Button("请我喝杯咖啡") {
+                        showDonateSheet = true
+                    }
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                CardDivider()
+                SettingRow(title: "GitHub") {
+                    Link("https://github.com/gy2207", destination: URL(string: "https://github.com/gy2207")!)
+                        .font(.system(size: 11))
+                }
+                CardDivider()
+                SettingRow(title: "项目主页") {
+                    Link("https://github.com/gy2207/TabCraft", destination: URL(string: "https://github.com/gy2207/TabCraft")!)
+                        .font(.system(size: 11))
+                }
+            }
+        }
+        .task {
+            await loadAuthorAvatar()
+        }
+        .sheet(isPresented: $showDonateSheet) {
+            donateSheet
+        }
+    }
+
+    /// GitHub 头像：取一次后缓存在内存里。
+    var authorAvatar: some View {
+        Group {
+            if let avatar = authorAvatarImage {
+                Image(nsImage: avatar)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: "person.crop.circle")
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .frame(width: 38, height: 38)
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+    }
+
+    @MainActor
+    func loadAuthorAvatar() async {
+        if authorAvatarImage != nil { return }
+        guard let url = URL(string: "https://github.com/gy2207.png?size=96") else { return }
+        guard let (data, _) = try? await URLSession.shared.data(from: url),
+              let image = NSImage(data: data) else { return }
+        authorAvatarImage = image
+    }
+
+    var donateSheet: some View {
+        VStack(spacing: 14) {
+            Text("请作者喝杯咖啡")
+                .font(.system(size: 14, weight: .semibold))
+            Text("扫码即可，感谢支持")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+
+            HStack(alignment: .top, spacing: 16) {
+                donateCode(title: "微信支付", resource: "wechat")
+                donateCode(title: "支付宝", resource: "alipay")
+            }
+
+            Button("关闭") {
+                showDonateSheet = false
+            }
+            .controlSize(.small)
+            .padding(.top, 2)
+        }
+        .padding(20)
+        .frame(width: 420)
+    }
+
+    func donateCode(title: String, resource: String) -> some View {
+        VStack(spacing: 6) {
+            Group {
+                if let url = Bundle.main.url(forResource: resource, withExtension: "jpg"),
+                   let image = NSImage(contentsOf: url) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color.primary.opacity(0.06))
+                        .overlay(Text("缺少收款码").font(.system(size: 10)).foregroundStyle(.secondary))
+                }
+            }
+            .frame(width: 176, height: 176)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+            )
+            Text(title)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
         }
     }
 

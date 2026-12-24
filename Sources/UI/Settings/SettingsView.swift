@@ -11,6 +11,8 @@ struct SettingsView: View {
     @State var updateStatus: UpdateStatus = .idle
     @State var showAppPicker = false
     @State var selectedTab: SettingsTab = .appearance
+    @State var authorAvatarImage: NSImage?
+    @State var showDonateSheet = false
 
 
     var body: some View {
@@ -22,6 +24,8 @@ struct SettingsView: View {
             contentScroll
         }
         .frame(minWidth: 700, minHeight: 440)
+        .onAppear { RuntimeStats.shared.start() }
+        .onDisappear { RuntimeStats.shared.stop() }
         .alert("系统快捷键已修改", isPresented: $showRestartAlert) {
             Button("重启 Dock") {
                 SystemCmdTabTakeover.restartDock()
@@ -70,6 +74,7 @@ struct SettingsView: View {
                 .focusEffectDisabled()
             }
             Spacer(minLength: 0)
+            SidebarRuntimeFooter(store: store)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 12)

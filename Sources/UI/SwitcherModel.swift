@@ -14,6 +14,10 @@ final class SwitcherModel {
     var showsLoadingSpinner = false
     /// 面板内的临时状态提示（例如切换失败）。
     var statusMessage: String?
+    /// 输入即过滤的关键词，空串表示不过滤。
+    var query: String = ""
+    /// 字母直达模式下每个条目的字母（item.id → 字母）。
+    var quickKeys: [String: String] = [:]
 
     /// 最近一次悬停位置，用于区分指针真实移动与视图重建导致的重复 hover。
     private var lastHoverPoint: CGPoint?
@@ -60,6 +64,12 @@ final class SwitcherModel {
     func select(_ index: Int) {
         guard items.indices.contains(index) else { return }
         selectedIndex = index
+    }
+
+    /// 键盘已经定位好选中项时调用：列表收窄会触发一堆 hover，
+    /// 在指针真正移动之前不允许鼠标把选中项抢走。
+    func holdKeyboardSelection() {
+        keyboardNavigated = true
     }
 
     func activate(_ index: Int) {

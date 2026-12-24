@@ -53,6 +53,11 @@ targets:
       - path: Sources/Core/UpdateChecker.swift
       - path: Sources/Core/HotkeyTypes.swift
       - path: Sources/Core/WindowItem.swift
+      - path: Sources/Core/WindowSearch.swift
+      - path: Sources/Core/Pinyin.swift
+      - path: Sources/Core/QuickKeyAssigner.swift
+      - path: Sources/Core/AXWindowMatcher.swift
+      - path: Sources/Capture/ThumbnailStore.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.izbagk.tabcraft.tests

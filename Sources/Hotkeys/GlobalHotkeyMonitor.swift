@@ -12,12 +12,17 @@ final class GlobalHotkeyMonitor {
     var onAdvance: ((Bool) -> Void)?
     var onCommit: (() -> Void)?
     var onCancel: (() -> Void)?
-    /// 面板打开时按下 ⌘Delete 触发，快速关闭当前选中项。
-    var onQuickClose: (() -> Void)?
+    /// 面板打开期间接管所有按键：交给面板处理后再吞掉，
+    /// 避免 ⌘Space、⌃↑ 等系统快捷键在切换过程中被同时触发。
+    var onSessionKey: ((UInt16, String?, NSEvent.ModifierFlags) -> Bool)?
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var sessionActive = false
+    /// 本次会话是否被「左右 ⌘ 同时按下」钉住：钉住后松开修饰键不收起面板。
+    private var sessionPinned = false
+    private var leftCommandDown = false
+    private var rightCommandDown = false
     /// 本次会话使用的快捷键与列表范围：松键提交和反向切换都依赖它。
     private var activeCombo: HotkeyCombo?
     private var activeScope: ListScope = .all
@@ -217,8 +222,9 @@ final class GlobalHotkeyMonitor {
 
         // 记录 Command 的侧别：左 55 / 右 54。录制与实际触发都依赖它。
         if type == .flagsChanged {
-            if keyCode == 55 { commandSide = flags.contains(.maskCommand) ? .left : .any }
-            if keyCode == 54 { commandSide = flags.contains(.maskCommand) ? .right : .any }
+            let isDown = flags.contains(.maskCommand)
+            if keyCode == 55 { leftCommandDown = isDown; commandSide = isDown ? .left : .any }
+            if keyCode == 54 { rightCommandDown = isDown; commandSide = isDown ? .right : .any }
         }
 
         // 录制快捷键时由事件点击接管：带修饰键的按键直接交给录制器并吞掉，
@@ -240,6 +246,12 @@ final class GlobalHotkeyMonitor {
 
         let settings = SettingsStore.shared.settings
         let combo = settings.hotkey
+
+        // 左右 ⌘ 同时按下：把本次会话钉住，松开修饰键时不再收起面板。
+        if settings.holdPanelWithBothCommands, sessionActive, type == .flagsChanged,
+           leftCommandDown, rightCommandDown {
+            sessionPinned = true
+        }
 
         switch type {
         case .keyDown:
@@ -283,15 +295,16 @@ final class GlobalHotkeyMonitor {
                 return nil
             }
 
-            // 面板打开时按住 ⌘ 再按 Delete（51 / 117）：快速关闭当前选中项。
-            if sessionActive, settings.quickCloseEnabled,
-               flags == .maskCommand, keyCode == 51 || keyCode == 117 {
+            // 面板打开期间：其余按键一律交给面板并吞掉，
+            // 否则 ⌘Space、⌃↑ 之类的系统快捷键会和切换操作同时生效。
+            if sessionActive, let handler = onSessionKey {
+                let characters = NSEvent(cgEvent: event)?.charactersIgnoringModifiers
+                let modifiers = nsFlags(for: flags)
                 swallowedKeyCodes.insert(keyCode)
-                sessionGeneration += 1
                 let generation = sessionGeneration
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.sessionGeneration == generation else { return }
-                    self.onQuickClose?()
+                    _ = handler(keyCode, characters, modifiers)
                 }
                 return nil
             }
@@ -310,10 +323,16 @@ final class GlobalHotkeyMonitor {
             let hold = cgFlags(for: (activeCombo ?? combo).modifierFlags)
             guard !hold.isEmpty else { return Unmanaged.passUnretained(event) }
             if !flags.contains(hold) {
+                let pinned = sessionPinned
                 sessionActive = false
                 activeCombo = nil
                 swallowedKeyCodes.removeAll()
                 sessionGeneration += 1
+                sessionPinned = false
+                leftCommandDown = false
+                rightCommandDown = false
+                // 被双 ⌘ 钉住时不提交，面板留在屏幕上，用户可以脱手后再选择。
+                guard !pinned else { return Unmanaged.passUnretained(event) }
                 // 提交同样要离开事件点击回调：在里面做窗口隐藏 / 激活会让回调超时，
                 // 系统可能丢弃正在处理的按键事件，导致修饰键状态卡住。
                 DispatchQueue.main.async { [weak self] in
@@ -342,6 +361,7 @@ final class GlobalHotkeyMonitor {
         if isBegin {
             activeCombo = combo
             activeScope = scope
+            sessionPinned = false
             // 代号只在会话开始时推进：一次会话里的每次切换都必须送达，
             // 否则快速连按时后来的按键会被当成过期事件丢掉。
             sessionGeneration += 1
@@ -363,6 +383,15 @@ final class GlobalHotkeyMonitor {
         if flags.contains(.option) { result.insert(.maskAlternate) }
         if flags.contains(.control) { result.insert(.maskControl) }
         if flags.contains(.shift) { result.insert(.maskShift) }
+        return result
+    }
+
+    private func nsFlags(for flags: CGEventFlags) -> NSEvent.ModifierFlags {
+        var result: NSEvent.ModifierFlags = []
+        if flags.contains(.maskCommand) { result.insert(.command) }
+        if flags.contains(.maskAlternate) { result.insert(.option) }
+        if flags.contains(.maskControl) { result.insert(.control) }
+        if flags.contains(.maskShift) { result.insert(.shift) }
         return result
     }
 

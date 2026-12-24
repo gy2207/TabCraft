@@ -1,22 +1,26 @@
 import AppKit
+import CoreGraphics
+import Darwin
 import ScreenCaptureKit
+
+/// 通过 dlsym 调用已被 macOS 15 标记为废弃的 CGWindowListCreateImage：
+/// ScreenCaptureKit 拿不到的部分窗口（其它 Space、最小化过）它能截到最后画面，所以保留为兜底通道。
+private typealias LegacyCreateImage = @convention(c) (CGRect, CGWindowListOption, CGWindowID, CGWindowImageOption) -> CGImage?
 
 @MainActor
 final class ThumbnailProvider {
-    private var cache: [CGWindowID: NSImage] = [:]
-    private var cacheOrder: [CGWindowID] = []
-    private var cacheBytes = 0
-    /// 按字节而不是张数限制缓存，避免高分辨率窗口把内存撑大。
-    private let byteLimit = 16 * 1024 * 1024
+    private static let legacyCreateImage: LegacyCreateImage? = {
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else {
+            return nil
+        }
+        return unsafeBitCast(symbol, to: LegacyCreateImage.self)
+    }()
 
-    func cached(_ windowID: CGWindowID) -> NSImage? {
-        cache[windowID]
-    }
-
-    /// 缩略图仍然依赖 ScreenCaptureKit 的 SCWindow；只在需要缩略图时按需获取。
-    func shareableWindows() async -> [CGWindowID: SCWindow] {
+    /// 缩略图依赖 ScreenCaptureKit 的 SCWindow；返回 nil 表示取不到可用窗口列表，
+    /// 最常见的原因是缺少「屏幕录制」权限。
+    func shareableWindows() async -> [CGWindowID: SCWindow]? {
         guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else {
-            return [:]
+            return nil
         }
         var map: [CGWindowID: SCWindow] = [:]
         for window in content.windows {
@@ -25,13 +29,30 @@ final class ThumbnailProvider {
         return map
     }
 
-    func capture(window: SCWindow, targetWidth: CGFloat) async -> NSImage? {
+    /// 截取窗口画面：ScreenCaptureKit → 旧 CGWindowList → nil。
+    /// 最小化窗口也可能截到画面，所以不再依赖「是否最小化」来跳过。
+    func capture(windowID: CGWindowID, window: SCWindow?, targetWidth: CGFloat) async -> NSImage? {
+        if let window, let image = await captureWithScreenCaptureKit(window: window, targetWidth: targetWidth) {
+            if let nsImage = Self.makeImage(from: image, targetWidth: targetWidth), !isBlank(image) {
+                return nsImage
+            }
+        }
+        if let legacy = Self.legacyCreateImage,
+           let image = legacy(.null, .optionIncludingWindow, windowID, [.boundsIgnoreFraming]),
+           !isBlank(image),
+           let nsImage = Self.makeImage(from: image, targetWidth: targetWidth) {
+            return nsImage
+        }
+        return nil
+    }
+
+    private func captureWithScreenCaptureKit(window: SCWindow, targetWidth: CGFloat) async -> CGImage? {
         let frame = window.frame
         guard frame.width > 0, frame.height > 0 else { return nil }
 
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let configuration = SCStreamConfiguration()
-        // 按窗口所在屏幕的实际缩放取像素，而不是固定 2x。
+        // 按窗口所在屏幕的实际缩放取像素，而不是固定 2x；宽度跟随卡片宽度，避免放大发虚。
         let scale = NSScreen.screens.first { $0.frame.intersects(frame) }?.backingScaleFactor
             ?? NSScreen.main?.backingScaleFactor
             ?? 2
@@ -44,39 +65,37 @@ final class ThumbnailProvider {
         configuration.ignoreShadowsSingleWindow = true
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
 
-        guard let image = try? await SCScreenshotManager.captureImage(
-            contentFilter: filter,
-            configuration: configuration
-        ) else { return nil }
-
-        let nsImage = NSImage(cgImage: image, size: NSSize(width: targetWidth, height: targetWidth * aspect))
-        store(nsImage, for: window.windowID)
-        return nsImage
+        return try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
     }
 
-    private func store(_ image: NSImage, for windowID: CGWindowID) {
-        if let old = cache[windowID] {
-            cacheBytes -= estimatedBytes(old)
-            cacheOrder.removeAll { $0 == windowID }
-        }
-
-        cache[windowID] = image
-        cacheOrder.append(windowID)
-        cacheBytes += estimatedBytes(image)
-
-        while cacheBytes > byteLimit, cacheOrder.count > 1 {
-            let evicted = cacheOrder.removeFirst()
-            if let old = cache.removeValue(forKey: evicted) {
-                cacheBytes -= estimatedBytes(old)
-            }
-        }
+    private static func makeImage(from cgImage: CGImage, targetWidth: CGFloat) -> NSImage? {
+        guard cgImage.width > 0, cgImage.height > 0 else { return nil }
+        let aspect = CGFloat(cgImage.height) / CGFloat(cgImage.width)
+        return NSImage(cgImage: cgImage, size: NSSize(width: targetWidth, height: targetWidth * aspect))
     }
 
-    private func estimatedBytes(_ image: NSImage) -> Int {
-        let pixels = image.representations.map { $0.pixelsWide * $0.pixelsHigh }.max()
-        if let pixels, pixels > 0 {
-            return pixels * 4
+    /// 全透明帧（最小化窗口常见的空画面）没有信息量，交给上一张缓存。
+    private func isBlank(_ image: CGImage) -> Bool {
+        let size = 16
+        var pixels = [UInt8](repeating: 0, count: size * size * 4)
+        guard let context = pixels.withUnsafeMutableBytes({ buffer in
+            CGContext(
+                data: buffer.baseAddress,
+                width: size,
+                height: size,
+                bitsPerComponent: 8,
+                bytesPerRow: size * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        }) else { return false }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
+
+        let first = Array(pixels[0..<4])
+        guard first[3] < 8 else { return false }
+        for index in stride(from: 4, to: pixels.count, by: 4) where pixels[index + 3] >= 8 {
+            return false
         }
-        return max(1, Int(image.size.width * image.size.height * 4))
+        return true
     }
 }

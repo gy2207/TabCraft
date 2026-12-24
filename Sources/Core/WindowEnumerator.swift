@@ -93,6 +93,8 @@ final class WindowEnumerator {
 
         var itemsByPID: [pid_t: [WindowItem]] = [:]
         var representedFingerprints = Set<String>()
+        /// 每个应用里已经被 CG 窗口占用的 AX 记录下标，避免同一条记录被匹配给多个窗口。
+        var claimedAXIndices: [pid_t: Set<Int>] = [:]
 
         // 1) CGWindowList 提供的窗口（包含其它 Space）。
         for window in surfaces {
@@ -106,21 +108,21 @@ final class WindowEnumerator {
             }
 
             let records = axRecordsByPID[window.pid] ?? []
-            var record = records.first { $0.windowID == window.id }
-            if record == nil {
-                // AX 窗口 ID 缺失时用标题 + 帧指纹匹配；仍匹配不上再退一步用唯一标题兜底，
-                // 最小化窗口常常拿不到 window ID，只保留离屏分支会让「最小化」被误判成普通窗口。
-                let cgTitle = window.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                record = records.first { candidate in
-                    guard let frame = candidate.frame else { return false }
-                    return fingerprint(pid: window.pid, title: candidate.title, frame: frame)
-                        == fingerprint(pid: window.pid, title: window.title, frame: window.frame)
-                }
-                if record == nil, !cgTitle.isEmpty {
-                    let sameTitle = records.filter { $0.title == cgTitle }
-                    if sameTitle.count == 1 { record = sameTitle[0] }
-                }
+            var claimedIndices = claimedAXIndices[window.pid] ?? []
+            let recordIndex = AXWindowMatcher.matchIndex(
+                windowID: window.id,
+                title: window.title,
+                frame: window.frame,
+                records: records.map {
+                    AXWindowMatcher.Record(windowID: $0.windowID, title: $0.title, frame: $0.frame)
+                },
+                claimed: claimedIndices
+            )
+            if let index = recordIndex {
+                claimedIndices.insert(index)
+                claimedAXIndices[window.pid] = claimedIndices
             }
+            let record = recordIndex.map { records[$0] }
 
             // 应用被系统隐藏时 AX 往往返回空窗口列表，只能靠 CG 离屏条目兜底；
             // 此时用更严格的尺寸排除保存面板附件之类的辅助窗口（如 684×64 的条状面板）。
@@ -182,7 +184,10 @@ final class WindowEnumerator {
         // 2) AX 补充：最小化窗口或 CGWindowList 未返回的窗口。
         for (pid, records) in axRecordsByPID {
             guard let application = applicationByPID[pid] else { continue }
-            for record in records {
+            let claimed = claimedAXIndices[pid] ?? []
+            for (index, record) in records.enumerated() {
+                // 已经匹配到 CG 窗口的记录不再补一条，避免同一窗口出现两次。
+                if claimed.contains(index) { continue }
                 if let id = record.windowID, surfacesByID[id] != nil { continue }
                 if record.isMinimized {
                     if !settings.showMinimized { continue }
@@ -292,6 +297,15 @@ final class WindowEnumerator {
             var windows = itemsByPID[pid] ?? []
             if settings.sortMode == .name {
                 windows.sort { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
+            } else {
+                // 应用内按窗口级 MRU 排：最近真正用过的窗口排在前面。
+                // 没有记录过的窗口 rank 相同，靠原下标兜底，避免顺序抖动。
+                windows = windows.enumerated().sorted { lhs, rhs in
+                    let left = WindowMRUTracker.shared.rank(pid: lhs.element.pid, title: lhs.element.displayTitle)
+                    let right = WindowMRUTracker.shared.rank(pid: rhs.element.pid, title: rhs.element.displayTitle)
+                    if left != right { return left < right }
+                    return lhs.offset < rhs.offset
+                }.map(\.element)
             }
             items.append(contentsOf: windows)
         }

@@ -5,6 +5,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private weak var switcher: SwitcherController?
     private let runningItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let statsItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let showItem = NSMenuItem(title: "显示面板", action: nil, keyEquivalent: "")
 
     init(switcher: SwitcherController) {
@@ -27,6 +28,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         runningItem.target = self
         runningItem.action = #selector(toggleRunning)
         menu.addItem(runningItem)
+
+        // 运行占用信息：只做展示，不可点击。
+        statsItem.isEnabled = false
+        menu.addItem(statsItem)
 
         menu.addItem(.separator())
 
@@ -54,6 +59,21 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         applyRunningState()
+        applyStats()
+    }
+
+    /// 内存 / CPU 合成一行展示，打开菜单时立刻采样一次。
+    private func applyStats() {
+        let stats = RuntimeStats.shared
+        stats.refreshNow()
+        let text = "内存 \(stats.memoryText) · CPU \(stats.cpuText)"
+        statsItem.attributedTitle = NSAttributedString(
+            string: text,
+            attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
+                .foregroundColor: NSColor.secondaryLabelColor
+            ]
+        )
     }
 
     private func applyRunningState() {

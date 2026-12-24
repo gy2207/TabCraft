@@ -139,6 +139,13 @@ enum WindowActions {
         return true
     }
 
+    /// 隐藏整个应用（等同 ⌘H），失败返回 false。
+    @discardableResult
+    static func hide(_ item: WindowItem) -> Bool {
+        guard let app = item.app, !app.isTerminated else { return false }
+        return app.hide()
+    }
+
     /// 关闭成功返回 true；拿不到窗口或关闭按钮时返回 false，调用方据此保留条目并提示。
     @discardableResult
     static func close(_ item: WindowItem) -> Bool {

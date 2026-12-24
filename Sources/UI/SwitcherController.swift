@@ -8,6 +8,8 @@ final class SwitcherController {
     private let model = SwitcherModel()
     private let enumerator = WindowEnumerator()
     private let thumbnails = ThumbnailProvider()
+    /// 预览图缓存：内存 + 运行期临时磁盘，退出时清空。
+    private let thumbnailStore = ThumbnailStore.shared
 
     private var hostingView: NSHostingView<SwitcherView>!
     private var currentWindows: [CGWindowID: SCWindow] = [:]
@@ -25,6 +27,10 @@ final class SwitcherController {
     private var pendingInitialBackward = false
     /// 本次会话的列表范围：主快捷键「全部」、第二快捷键「仅指示灯亮的」。
     private var currentScope: ListScope = .all
+    /// 当前会话的完整列表（未经输入过滤），过滤后才是面板上显示的 model.items。
+    private var allItems: [WindowItem] = []
+    /// 呼出面板前焦点窗口的标识（pid|标题），用于「不显示当前窗口」。
+    private var frontWindowKey: String?
     /// 用户一旦用键盘移动过焦点，就不再补发悬停事件，避免把焦点抢回指针位置。
     private var hoverNudgeSuspended = false
 
@@ -72,6 +78,11 @@ final class SwitcherController {
         currentScope = scope
         pendingInitialBackward = initialBackward
         hoverNudgeSuspended = false
+        didDragPanel = false
+        // 每次呼出都是新会话：清掉上次的输入过滤，并把当前焦点窗口记为最近使用。
+        model.query = ""
+        quickKeyFilterLetter = nil
+        noteFrontmostWindow()
         previousApplication = NSWorkspace.shared.frontmostApplication
         let settings = SettingsStore.shared.settings
         model.settings = settings
@@ -82,13 +93,15 @@ final class SwitcherController {
 
         // 上次枚举结果足够新时直接渲染，省掉一次完整等待；随后仍会后台刷新校准。
         let cachedItems = enumerator.recentItems().map { filtered($0, scope: scope) } ?? []
+        allItems = cachedItems
         if !cachedItems.isEmpty {
             model.items = cachedItems
             model.isLoading = false
             model.showsLoadingSpinner = false
-            model.selectedIndex = pendingInitialBackward ? max(cachedItems.count - 1, 0) : (cachedItems.count > 1 ? 1 : 0)
+            model.selectedIndex = pendingInitialBackward ? max(cachedItems.count - 1, 0) : initialSelection(cachedItems.count)
             for item in cachedItems {
-                if let image = thumbnails.cached(item.windowID) {
+                // 首帧只查内存缓存，磁盘兜底交给后台任务，避免呼出时主线程卡在解码上。
+                if let image = thumbnailStore.memoryImage(windowID: item.windowID) {
                     model.thumbnails[item.id] = image
                 }
             }
@@ -109,6 +122,7 @@ final class SwitcherController {
         }
 
         positionPanel(rows: model.items.count > 0 ? model.items.count : 6, settings: settings)
+        assignQuickKeys()
         panel.alphaValue = 0
         // 必须强制激活：协作式 activate() 在后台常驻 App 上可能被忽略，
         // 面板拿不到 key window 状态时 SwiftUI 的 onHover 永远不会触发。
@@ -159,7 +173,11 @@ final class SwitcherController {
     }
 
     func hidePanel() {
-        rememberPanelOffsetIfDragged()
+        // 只有本次真的拖动过才写位置记忆，避免其它模式开关面板就把已记住的位置覆盖成居中。
+        if didDragPanel {
+            rememberPanelCenter()
+            didDragPanel = false
+        }
         endPanelDrag()
         panel.orderOut(nil)
         panel.alphaValue = 1
@@ -172,6 +190,7 @@ final class SwitcherController {
         thumbnailTask = nil
         loadingIndicatorTask = nil
         currentWindows = [:]
+        quickKeyFilterLetter = nil
         model.items = []
         model.thumbnails = [:]
         model.isLoading = false
@@ -295,25 +314,178 @@ final class SwitcherController {
         loadingIndicatorTask?.cancel()
         loadingIndicatorTask = nil
         currentWindows = [:]
-        model.items = items
+        allItems = items
+        let visibleItems = filteredItems(from: items)
+        model.items = visibleItems
         model.isLoading = false
         model.showsLoadingSpinner = false
         if pendingInitialBackward {
-            model.selectedIndex = max(items.count - 1, 0)
+            model.selectedIndex = max(visibleItems.count - 1, 0)
             pendingInitialBackward = false
         } else if let previousSelectedID,
-                  let index = items.firstIndex(where: { $0.id == previousSelectedID }) {
+                  let index = visibleItems.firstIndex(where: { $0.id == previousSelectedID }) {
             model.selectedIndex = index
         } else {
-            model.selectedIndex = items.count > 1 ? 1 : 0
+            model.selectedIndex = initialSelection(visibleItems.count)
         }
-        positionPanel(rows: items.count, settings: model.settings)
+        positionPanel(rows: visibleItems.count, settings: model.settings)
+        assignQuickKeys()
         loadThumbnails()
     }
 
     /// 按呼出方式过滤列表：.all 全部；.litOnly 只保留前台指示灯亮的窗口。
+    /// 开启「不显示当前窗口」时再排除呼出前的焦点窗口；若它是唯一窗口则保留，避免空面板。
     private func filtered(_ items: [WindowItem], scope: ListScope) -> [WindowItem] {
-        scope.apply(to: items)
+        let result = scope.apply(to: items)
+        guard model.settings.hideCurrentWindow, let key = frontWindowKey else { return result }
+        let kept = result.filter {
+            Self.windowKey(pid: $0.pid, title: $0.displayTitle) != key
+        }
+        return kept.isEmpty ? result : kept
+    }
+
+    /// 默认选中项：隐藏当前窗口时第一项就是「上一个窗口」，不必再跳过首位。
+    private func initialSelection(_ count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        return model.settings.hideCurrentWindow ? 0 : (count > 1 ? 1 : 0)
+    }
+
+    // MARK: - 输入即过滤
+
+    /// 字母直达按下字母后收窄到的字母；nil 表示没有处于字母筛选状态。
+    private var quickKeyFilterLetter: String?
+
+    /// 当前应显示的条目：先按关键词筛选，再按字母直达选中的字母筛选。
+    private func filteredItems(from items: [WindowItem]) -> [WindowItem] {
+        let searched = WindowSearch.filter(items, query: model.query)
+        guard let letter = quickKeyFilterLetter else { return searched }
+        return searched.filter { QuickKeyAssigner.initialLetter(of: $0.appName).map(String.init) == letter }
+    }
+
+    /// 分配字母用的条目池：只按关键词筛选，不受字母筛选影响，保证收窄后角标字母不变。
+    private var quickKeyPoolItems: [WindowItem] {
+        WindowSearch.filter(allItems, query: model.query)
+    }
+
+    /// 按当前关键词重新筛选，并尽量保持选中项不跳。
+    private func applyQuery() {
+        let previousSelectedID = model.selectedID
+        let items = filteredItems(from: allItems)
+        model.items = items
+        if let previousSelectedID, let index = items.firstIndex(where: { $0.id == previousSelectedID }) {
+            model.selectedIndex = index
+        } else {
+            model.selectedIndex = 0
+        }
+        positionPanel(rows: items.count, settings: model.settings)
+    }
+
+    func appendQuery(_ text: String) {
+        model.query += text
+        applyQuery()
+    }
+
+    func deleteQueryCharacter() {
+        guard !model.query.isEmpty else { return }
+        model.query.removeLast()
+        applyQuery()
+    }
+
+    func clearQuery() {
+        guard !model.query.isEmpty else { return }
+        model.query = ""
+        applyQuery()
+    }
+
+    /// 字母直达模式下为当前列表分配按键：一级按应用首字母，二级候选按 1…9；
+    /// 搜索模式下清空。
+    private func assignQuickKeys() {
+        guard model.settings.inputMode == .quickKey else {
+            if !model.quickKeys.isEmpty { model.quickKeys = [:] }
+            return
+        }
+        model.quickKeys = quickKeyFilterLetter == nil
+            ? QuickKeyAssigner.assign(to: quickKeyPoolItems)
+            : QuickKeyAssigner.assignSubKeys(to: model.items)
+    }
+
+    /// 字母直达的第一阶段：先把列表收窄到该字母的候选（可能跨应用），
+    /// 之后松开 ⌘ 或按 Return 才真正进入，期间还能用方向键在候选里挑。
+    /// 该字母只有一个候选时不必再走这一步，直接切换过去。
+    private func previewQuickKey(_ letter: String) {
+        guard model.settings.inputMode == .quickKey else { return }
+        let candidates = quickKeyPoolItems.filter {
+            QuickKeyAssigner.initialLetter(of: $0.appName).map(String.init) == letter
+        }
+        guard !candidates.isEmpty else { return }
+
+        // 唯一候选即直达：省掉二级筛选，也不需要再按一次 Return。
+        // 关掉该设置后，唯一候选也先收窄到列表，松开 ⌘ 或按 Return 才进入。
+        if candidates.count == 1, model.settings.quickKeyDirectSwitch {
+            quickKeyFilterLetter = letter
+            let items = filteredItems(from: allItems)
+            model.items = items
+            model.selectedIndex = 0
+            commitSelection()
+            return
+        }
+
+        let previousID = model.selectedID
+        quickKeyFilterLetter = letter
+        let items = filteredItems(from: allItems)
+        model.items = items
+        if let previousIndex = items.firstIndex(where: { $0.id == previousID }) {
+            model.selectedIndex = previousIndex
+        } else {
+            model.selectedIndex = 0
+        }
+        // 二级候选换成 1…9，直接按键就能进入对应窗口。
+        assignQuickKeys()
+        // 列表收窄会重新触发行悬停，这里锁住键盘选中的目标。
+        model.holdKeyboardSelection()
+        positionPanel(rows: items.count, settings: model.settings)
+    }
+
+    /// 撤销字母筛选，回到完整列表。
+    private func clearQuickKeyFilter() {
+        guard quickKeyFilterLetter != nil else { return }
+        quickKeyFilterLetter = nil
+        let items = filteredItems(from: allItems)
+        model.items = items
+        model.selectedIndex = 0
+        assignQuickKeys()
+        model.holdKeyboardSelection()
+        positionPanel(rows: items.count, settings: model.settings)
+    }
+
+    /// 唤出时把当前焦点窗口记为最近使用：用户刚离开的那个窗口应该排在最前。
+    /// 顺带记下它的标识，供「不显示当前窗口」过滤使用。
+    private func noteFrontmostWindow() {
+        frontWindowKey = nil
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        guard let window = AXBridge.element(element, kAXFocusedWindowAttribute as CFString),
+              let title = AXBridge.string(window, kAXTitleAttribute as CFString) else { return }
+        WindowMRUTracker.shared.note(pid: app.processIdentifier, title: title)
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        frontWindowKey = Self.windowKey(
+            pid: app.processIdentifier,
+            title: trimmed.isEmpty ? (app.localizedName ?? "") : trimmed
+        )
+    }
+
+    private static func windowKey(pid: pid_t, title: String) -> String {
+        "\(pid)|\(title)"
+    }
+
+    /// 同时从可见列表与完整列表里移除，避免过滤后残留已关闭的条目。
+    private func removeItem(at index: Int) {
+        guard model.items.indices.contains(index) else { return }
+        let id = model.items[index].id
+        model.removeItem(at: index)
+        allItems.removeAll { $0.id == id }
+        assignQuickKeys()
     }
 
     private func loadThumbnails() {
@@ -321,49 +493,78 @@ final class SwitcherController {
         guard model.settings.displayStyle == .thumbnail else { return }
 
         let items = model.items
-        let width = DisplayMetrics(percent: model.settings.displayScalePercent).thumbnailWidth
+        // 截图宽度跟随面板里实际的显示宽度（网格会把卡片放大到接近面板宽），
+        // 避免按固定卡片宽度截出来再放大发虚；上限防止内存被撑大。
+        let displayed = panel.frame.width > 0
+            ? panel.frame.width - 32
+            : DisplayMetrics(percent: model.settings.displayScalePercent).cardWidth
+        let width = min(max(displayed, 160), 480)
 
+        // 内存缓存立即填上：最小化、刚关掉又重开的窗口也能显示最后一帧。
+        var pending: [WindowItem] = []
         for item in items {
-            if let cached = thumbnails.cached(item.windowID) {
+            if let cached = thumbnailStore.memoryImage(windowID: item.windowID) {
                 model.thumbnails[item.id] = cached
+            } else {
+                pending.append(item)
             }
         }
 
-        guard items.contains(where: { !$0.isMinimized }) else { return }
+        let targets = items.filter { !$0.isAppOnly }
+        guard !targets.isEmpty else { return }
 
         thumbnailTask = Task { [weak self] in
             guard let self else { return }
+            // 内存里没有的先从磁盘补（后台解码），再开始新的截图。
+            for item in pending {
+                if Task.isCancelled { return }
+                let stableKey = self.stableThumbnailKey(for: item)
+                if let cached = await self.thumbnailStore.diskImage(windowID: item.windowID, stableKey: stableKey) {
+                    self.model.thumbnails[item.id] = cached
+                }
+            }
             // 列表先显示，SCK 的窗口对象和截图在后台补。
-            let windows = await self.thumbnails.shareableWindows()
+            guard let windows = await self.thumbnails.shareableWindows() else {
+                // 没有屏幕录制权限时只剩缓存可用，明确告诉用户原因。
+                if self.model.thumbnails.isEmpty {
+                    self.showStatus("需要屏幕录制权限才能显示预览图")
+                }
+                return
+            }
             guard !Task.isCancelled else { return }
             self.currentWindows = windows
 
-            let candidates: [(WindowItem, SCWindow)] = items.compactMap { item in
-                guard !item.isMinimized, let window = windows[item.windowID] else { return nil }
-                return (item, window)
-            }
-            guard !candidates.isEmpty else { return }
-
-            for start in stride(from: 0, to: candidates.count, by: 4) {
+            for start in stride(from: 0, to: targets.count, by: 4) {
                 if Task.isCancelled { return }
-                let end = min(start + 4, candidates.count)
-                let slice = Array(candidates[start..<end])
+                let slice = Array(targets[start..<min(start + 4, targets.count)])
 
-                await withTaskGroup(of: (String, NSImage?).self) { group in
-                    for (item, window) in slice {
+                await withTaskGroup(of: (String, String, CGWindowID, NSImage?).self) { group in
+                    for item in slice {
                         group.addTask { @MainActor in
-                            let image = await self.thumbnails.capture(window: window, targetWidth: width)
-                            return (item.id, image)
+                            let image = await self.thumbnails.capture(
+                                windowID: item.windowID,
+                                window: windows[item.windowID],
+                                targetWidth: width
+                            )
+                            return (item.id, self.stableThumbnailKey(for: item), item.windowID, image)
                         }
                     }
-                    for await (id, image) in group {
-                        if let image {
-                            self.model.thumbnails[id] = image
-                        }
+                    for await (id, stableKey, windowID, image) in group {
+                        guard let image else { continue }
+                        self.thumbnailStore.save(image, windowID: windowID, stableKey: stableKey)
+                        self.model.thumbnails[id] = image
                     }
                 }
             }
         }
+    }
+
+    private func stableThumbnailKey(for item: WindowItem) -> String {
+        ThumbnailStore.stableKey(
+            bundleID: item.app?.bundleIdentifier,
+            appName: item.appName,
+            title: item.displayTitle
+        )
     }
 
     // MARK: - 操作
@@ -375,7 +576,7 @@ final class SwitcherController {
         // 缓存列表可能已经过期（窗口刚被关闭）：切换前确认目标仍在，
         // 否则会收起面板却什么都没发生，看起来像切换失败。
         guard windowStillExists(item) else {
-            model.removeItem(at: index)
+            removeItem(at: index)
             showStatus("该窗口已关闭")
             positionPanel(rows: model.items.count, settings: model.settings)
             if model.items.isEmpty {
@@ -391,7 +592,11 @@ final class SwitcherController {
         // 等切换器面板完全收起后再激活目标，避免目标应用被仍处于 key 状态的窗口压制。
         Task { @MainActor in
             let succeeded = WindowActions.activate(item)
-            guard !succeeded else { return }
+            if succeeded {
+                // 切换成功才记账：窗口级 MRU 只应反映真正用过的窗口。
+                WindowMRUTracker.shared.note(pid: item.pid, title: item.displayTitle)
+                return
+            }
             // 激活失败：重新弹出面板并提示，避免用户以为已经切过去了。
             guard !panel.isVisible else { return }
             show(scope: currentScope, combo: nil)
@@ -425,7 +630,7 @@ final class SwitcherController {
             showStatus("无法最小化该窗口")
             return
         }
-        model.removeItem(at: index)
+        removeItem(at: index)
         positionPanel(rows: model.items.count, settings: model.settings)
         scheduleReconcile()
     }
@@ -436,8 +641,26 @@ final class SwitcherController {
             showStatus("无法关闭该窗口")
             return
         }
-        model.removeItem(at: index)
+        removeItem(at: index)
         positionPanel(rows: model.items.count, settings: model.settings)
+        scheduleReconcile()
+    }
+
+    /// ⌃⌘H：隐藏选中条目所属的整个应用，把它从列表里移除。
+    private func hideApplication(at index: Int) {
+        guard model.items.indices.contains(index) else { return }
+        let item = model.items[index]
+        guard WindowActions.hide(item) else {
+            showStatus("无法隐藏该应用")
+            return
+        }
+        showStatus("已隐藏 \(item.appName)")
+        allItems.removeAll { $0.pid == item.pid }
+        let items = filteredItems(from: allItems)
+        model.items = items
+        model.selectedIndex = min(model.selectedIndex, max(items.count - 1, 0))
+        assignQuickKeys()
+        positionPanel(rows: items.count, settings: model.settings)
         scheduleReconcile()
     }
 
@@ -453,12 +676,23 @@ final class SwitcherController {
     }
 
     /// ⌘Delete：关闭当前选中窗口；选中的是无窗口应用条目时直接退出该应用。
+    /// 正在输入关键词时，⌘Delete 先当作退格用，避免误关窗口。
     func quickCloseSelected() {
-        guard panel.isVisible, model.items.indices.contains(model.selectedIndex) else { return }
+        guard panel.isVisible else { return }
+        // 正在筛选时先退一步，不要直接把窗口关掉。
+        if quickKeyFilterLetter != nil {
+            clearQuickKeyFilter()
+            return
+        }
+        if !model.query.isEmpty {
+            deleteQueryCharacter()
+            return
+        }
+        guard model.items.indices.contains(model.selectedIndex) else { return }
         let index = model.selectedIndex
         if model.items[index].isAppOnly {
             model.items[index].app?.terminate()
-            model.removeItem(at: index)
+            removeItem(at: index)
             positionPanel(rows: model.items.count, settings: model.settings)
             scheduleReconcile()
         } else {
@@ -484,9 +718,10 @@ final class SwitcherController {
             height = bar.barHeight(iconSize: iconSize)
         } else if settings.layout == .horizontal {
             // 横向缩略图：一行放不下自动换行，整体高度超出时再缩小卡片，始终在一个面板内放下。
+            // 宽度最多占屏幕可见宽度的 80%，避免铺满整屏。
             let layout = DisplayMetrics(percent: settings.displayScalePercent).thumbnailGrid(
                 count: rows,
-                maxWidth: visible.width - 60,
+                maxWidth: visible.width * 0.8,
                 maxHeight: visible.height - 60
             )
             width = layout.width
@@ -506,18 +741,42 @@ final class SwitcherController {
         width = min(width, visible.width - 60)
         height = min(height, visible.height - 60)
 
-        // 纵向排列允许拖动面板：位置按「屏幕中心 + 偏移」还原，并夹在可见区域内。
-        let isVertical = settings.layout == .vertical
+        // 出现位置：跟随鼠标所在屏幕、固定主屏幕，或回到上次拖动的位置。
+        var target = screen
         var centerX = visible.midX
         var centerY = visible.midY
-        if isVertical {
-            let offset = PanelPosition.offset
-            centerX += offset.x
-            centerY += offset.y
-            centerX = min(max(centerX, visible.minX + width / 2), visible.maxX - width / 2)
-            centerY = min(max(centerY, visible.minY + height / 2), visible.maxY - height / 2)
-            if width >= visible.width { centerX = visible.midX }
-            if height >= visible.height { centerY = visible.midY }
+        switch settings.panelScreenMode {
+        case .mouse:
+            break
+        case .mouseRemembering:
+            // 跟随鼠标所在屏幕，但沿用这块屏上次拖动后的位置。
+            if let offset = PanelPosition.screenOffset(for: settings.layout, screenID: screenID(of: screen)) {
+                centerX = visible.midX + offset.x
+                centerY = visible.midY + offset.y
+            }
+        case .main:
+            target = NSScreen.main ?? screen
+            centerX = target.visibleFrame.midX
+            centerY = target.visibleFrame.midY
+        case .lastPosition:
+            if let stored = PanelPosition.center(for: settings.layout) {
+                centerX = stored.x
+                centerY = stored.y
+                target = NSScreen.screens.first {
+                    $0.visibleFrame.contains(CGPoint(x: stored.x, y: stored.y))
+                } ?? screen
+            }
+        }
+        let area = target.visibleFrame
+        if width < area.width {
+            centerX = min(max(centerX, area.minX + width / 2), area.maxX - width / 2)
+        } else {
+            centerX = area.midX
+        }
+        if height < area.height {
+            centerY = min(max(centerY, area.minY + height / 2), area.maxY - height / 2)
+        } else {
+            centerY = area.midY
         }
         panel.isMovableByWindowBackground = false
 
@@ -535,21 +794,38 @@ final class SwitcherController {
     /// 拖动起点的鼠标位置与面板原点，用来把面板跟手移动。
     private var dragStartMouse: CGPoint?
     private var dragStartOrigin: CGPoint?
+    /// 本次会话是否真的拖动过面板：只有拖动过才在收起时写入位置记忆。
+    private var didDragPanel = false
+    /// 当前指示线所在的屏幕，跨屏拖动时用来判断是否需要重建覆盖窗。
+    private var draggingScreenID: Int?
     private let guideOverlay = PanelGuideOverlay()
 
-    /// 纵向排列下按住面板拖动：只移动窗口，拖动期间显示屏幕中心的虚线指示线。
+    private func screenID(of screen: NSScreen) -> Int {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue ?? 0
+    }
+
+    private func screenContaining(_ point: CGPoint) -> NSScreen {
+        NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) }
+            ?? panel.screen
+            ?? screenUnderMouse()
+    }
+
+    /// 按住面板拖动：只移动窗口，拖动期间显示屏幕中心的虚线指示线。
+    /// 允许跨显示器拖动：拖动范围按所有屏幕的并集限制，吸附与指示线跟随鼠标所在屏幕。
     func dragPanel() {
-        guard panel.isVisible, model.settings.layout == .vertical else { return }
+        guard panel.isVisible else { return }
         let mouse = NSEvent.mouseLocation
         if let startMouse = dragStartMouse, let startOrigin = dragStartOrigin {
+            if mouse != startMouse { didDragPanel = true }
             var origin = CGPoint(
                 x: startOrigin.x + mouse.x - startMouse.x,
                 y: startOrigin.y + mouse.y - startMouse.y
             )
-            let visible = (panel.screen ?? screenUnderMouse()).visibleFrame
+            let targetScreen = screenContaining(mouse)
+            let visible = targetScreen.visibleFrame
             let size = panel.frame.size
 
-            // 靠近屏幕中心 8pt 内吸附，再由指示线变亮做反馈。
+            // 靠近当前屏幕中心 8pt 内吸附，再由指示线变亮做反馈。
             let snapTolerance: CGFloat = 8
             let centerX = origin.x + size.width / 2
             let centerY = origin.y + size.height / 2
@@ -558,32 +834,70 @@ final class SwitcherController {
             if snapsX { origin.x = visible.midX - size.width / 2 }
             if snapsY { origin.y = visible.midY - size.height / 2 }
 
-            // 始终让面板留在当前屏幕可见区域内。
-            origin.x = min(max(origin.x, visible.minX), max(visible.maxX - size.width, visible.minX))
-            origin.y = min(max(origin.y, visible.minY), max(visible.maxY - size.height, visible.minY))
+            // 只在所有屏幕的并集范围内限制，跨显示器时不会被夹回原屏幕。
+            let union = NSScreen.screens.reduce(CGRect.null) { $0.union($1.visibleFrame) }
+            origin.x = min(max(origin.x, union.minX), max(union.maxX - size.width, union.minX))
+            origin.y = min(max(origin.y, union.minY), max(union.maxY - size.height, union.minY))
             panel.setFrameOrigin(origin)
+
+            // 跨屏时把指示线换到鼠标所在的屏幕。
+            if draggingScreenID != screenID(of: targetScreen) {
+                draggingScreenID = screenID(of: targetScreen)
+                guideOverlay.show(on: targetScreen)
+            }
             guideOverlay.setSnapped(x: snapsX, y: snapsY)
         } else {
             dragStartMouse = mouse
             dragStartOrigin = panel.frame.origin
-            guideOverlay.show(on: panel.screen ?? screenUnderMouse())
+            let targetScreen = screenContaining(mouse)
+            draggingScreenID = screenID(of: targetScreen)
+            guideOverlay.show(on: targetScreen)
         }
     }
 
     func endPanelDrag() {
         dragStartMouse = nil
         dragStartOrigin = nil
+        draggingScreenID = nil
         guideOverlay.hide()
+        keepPanelOnScreen()
     }
 
-    /// 纵向排列下拖动过面板后，收起时记住相对屏幕中心的位置，下次唤出沿用。
-    private func rememberPanelOffsetIfDragged() {
-        guard model.settings.layout == .vertical, panel.isVisible else { return }
-        let visible = (panel.screen ?? screenUnderMouse()).visibleFrame
-        let dx = panel.frame.midX - visible.midX
-        let dy = panel.frame.midY - visible.midY
-        guard abs(dx) > 1 || abs(dy) > 1 else { return }
-        PanelPosition.offset = CGPoint(x: dx, y: dy)
+    /// 松手后如果面板大部分落在屏幕之外（例如拖到显示器之间的空档），把它收回最近的屏幕。
+    private func keepPanelOnScreen() {
+        guard panel.isVisible else { return }
+        let frame = panel.frame
+        let panelArea = max(frame.width * frame.height, 1)
+        let visiblePart = NSScreen.screens.map { screen -> (NSScreen, CGFloat) in
+            let overlap = screen.visibleFrame.intersection(frame)
+            return (screen, overlap.isNull ? 0 : overlap.width * overlap.height)
+        }
+        guard let best = visiblePart.max(by: { $0.1 < $1.1 }) else { return }
+        guard best.1 / panelArea < 0.6 else { return }
+
+        let area = best.0.visibleFrame
+        let origin = CGPoint(
+            x: min(max(frame.minX, area.minX), max(area.maxX - frame.width, area.minX)),
+            y: min(max(frame.minY, area.minY), max(area.maxY - frame.height, area.minY))
+        )
+        panel.setFrameOrigin(origin)
+    }
+
+    /// 拖动过面板后，收起时记住面板中心（全局坐标）以及它在当前屏幕上的偏移，
+    /// 「上次位置」用绝对坐标，「跟随鼠标·记住位置」用按屏幕记录的偏移。
+    private func rememberPanelCenter() {
+        guard panel.isVisible else { return }
+        let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+        PanelPosition.setCenter(center, for: model.settings.layout)
+        guard let screen = panel.screen ?? NSScreen.screens.first(where: {
+            $0.visibleFrame.contains(center)
+        }) else { return }
+        let visible = screen.visibleFrame
+        PanelPosition.setScreenOffset(
+            CGPoint(x: center.x - visible.midX, y: center.y - visible.midY),
+            for: model.settings.layout,
+            screenID: screenID(of: screen)
+        )
     }
 
     private func screenUnderMouse() -> NSScreen {
@@ -597,43 +911,117 @@ final class SwitcherController {
 
     private func installKeyMonitor() {
         removeKeyMonitor()
+        // 事件点击不可用（Carbon 降级）时靠本地监听处理面板按键；
+        // 事件点击可用时按键在点击层就被吞掉并转给 handlePanelKey，不会走到这里。
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             guard let self, event.window === self.panel else { return event }
+            let handled = self.handlePanelKey(
+                keyCode: event.keyCode,
+                characters: event.charactersIgnoringModifiers,
+                modifierFlags: event.modifierFlags
+            )
+            return handled ? nil : event
+        }
+    }
 
-            // 面板显示时按 ⌘, 直接切到偏好设置。
-            let commandFlags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            if event.keyCode == 43, commandFlags == .command {
-                self.hidePanel()
-                self.showSettings()
-                return nil
-            }
+    /// 处理面板内的按键。返回 false 表示这条按键不归面板管、要交回系统。
+    @discardableResult
+    func handlePanelKey(
+        keyCode: UInt16,
+        characters: String?,
+        modifierFlags: NSEvent.ModifierFlags
+    ) -> Bool {
+        guard panel.isVisible else { return false }
 
-            // 面板显示时按 ⌘Delete 快速关闭当前选中项（事件点击不可用时的兜底路径）。
-            if self.model.settings.quickCloseEnabled, commandFlags == .command,
-               event.keyCode == 51 || event.keyCode == 117 {
-                self.quickCloseSelected()
-                return nil
-            }
+        // 面板显示时按 ⌘, 直接切到偏好设置。
+        let commandFlags = modifierFlags.intersection([.command, .option, .control, .shift])
+        if keyCode == 43, commandFlags == .command {
+            hidePanel()
+            showSettings()
+            return true
+        }
 
-            switch event.keyCode {
-            case 53: // Esc
-                self.cancel()
-                return nil
-            case 36, 76: // Return / Enter
-                self.commitSelection()
-                return nil
-            case 123, 126: // ← / ↑
-                self.model.move(by: -1)
-                return nil
-            case 124, 125: // → / ↓
-                self.model.move(by: 1)
-                return nil
-            case 48: // Tab
-                self.model.move(by: event.modifierFlags.contains(.shift) ? -1 : 1)
-                return nil
+        // ⌃⌘W / ⌃⌘M / ⌃⌘H：对当前选中条目关闭窗口、最小化窗口、隐藏整个应用。
+        // 不用单纯的 ⌘W/⌘M/⌘H：呼出后 ⌘ 一直按着，字母直达和搜索输入都会被它抢走。
+        if commandFlags == [.command, .control] {
+            switch keyCode {
+            case 13: // W
+                closeWindow(at: model.selectedIndex)
+                return true
+            case 46: // M
+                minimize(at: model.selectedIndex)
+                return true
+            case 4: // H
+                hideApplication(at: model.selectedIndex)
+                return true
             default:
-                return event
+                break
             }
+        }
+
+        switch keyCode {        case 53: // Esc
+            if quickKeyFilterLetter != nil {
+                clearQuickKeyFilter()
+            } else if !model.query.isEmpty {
+                clearQuery()
+            } else {
+                cancel()
+            }
+            return true
+        case 36, 76: // Return / Enter
+            commitSelection()
+            return true
+        case 51, 117: // Delete / Forward Delete
+            // 有筛选时先回退一步：字母筛选 → 关键词 → 都不存在才做 ⌘Delete 快速关闭，
+            // 否则刚筛完想退一步就会误关掉选中的窗口。
+            if quickKeyFilterLetter != nil {
+                clearQuickKeyFilter()
+            } else if !model.query.isEmpty {
+                deleteQueryCharacter()
+            } else if model.settings.quickCloseEnabled,
+                      modifierFlags.intersection([.command, .option, .control]) == .command {
+                quickCloseSelected()
+            }
+            return true
+        case 123, 126: // ← / ↑
+            model.move(by: -1)
+            return true
+        case 124, 125: // → / ↓
+            model.move(by: 1)
+            return true
+        case 48: // Tab
+            model.move(by: modifierFlags.contains(.shift) ? -1 : 1)
+            return true
+        default:
+            // 输入已关闭：字母与数字都不再处理，只保留方向键 / Tab / Return 等导航键。
+            if model.settings.inputMode == .off {
+                return true
+            }
+
+            // 字母直达：唯一候选直接切换；多个候选先收窄，松开 ⌘ 或按 Return 才进入。
+            if model.settings.inputMode == .quickKey {
+                guard let key = characters?.lowercased().first else { return true }
+                // 二级候选已经换成数字：直接按键打开对应窗口。
+                if quickKeyFilterLetter != nil, key.isNumber,
+                   let index = model.items.firstIndex(where: { model.quickKeys[$0.id] == String(key) }) {
+                    model.activate(index)
+                    return true
+                }
+                previewQuickKey(String(key))
+                return true
+            }
+
+            // 直接输入即过滤：呼出后 ⌘ 往往还按着，所以只排除 ⌥ / ⌃，
+            // ⌘ 与 ⇧ 下的可打印字符都当作关键词输入。
+            let blockedModifiers = modifierFlags.intersection([.option, .control])
+            if blockedModifiers.isEmpty,
+               let characters,
+               !characters.isEmpty,
+               characters.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
+                appendQuery(characters)
+                return true
+            }
+            return false
         }
     }
 

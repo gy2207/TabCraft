@@ -15,7 +15,6 @@ extension SettingsView {
                             Text(kind.title).tag(kind)
                         }
                     }
-                    .pickerStyle(.segmented)
                     .labelsHidden()
                 }
                 CardDivider()
@@ -37,7 +36,9 @@ extension SettingsView {
                     }
                     .labelsHidden()
                 }
-                CardDivider()
+            }
+
+            group("外观细节") {
                 SettingRow(
                     title: "焦点样式",
                     info: "选中窗口的描边风格：浅色更轻，深色更醒目。"
@@ -47,7 +48,6 @@ extension SettingsView {
                             Text(style.title).tag(style)
                         }
                     }
-                    .pickerStyle(.segmented)
                     .labelsHidden()
                 }
                 CardDivider()
@@ -118,7 +118,6 @@ extension SettingsView {
                             Text(orientation.title).tag(orientation)
                         }
                     }
-                    .pickerStyle(.segmented)
                     .labelsHidden()
                 }
                 CardDivider()
@@ -131,7 +130,6 @@ extension SettingsView {
                             Text(style.title).tag(style)
                         }
                     }
-                    .pickerStyle(.segmented)
                     .labelsHidden()
                 }
                 CardDivider()
@@ -144,18 +142,7 @@ extension SettingsView {
                             Text(mode.title).tag(mode)
                         }
                     }
-                    .pickerStyle(.segmented)
                     .labelsHidden()
-                }
-                CardDivider()
-                SettingRow(
-                    title: "面板位置",
-                    info: "纵向排列下按住面板即可拖动；这里可以把它恢复到屏幕居中。"
-                ) {
-                    Button("恢复居中") {
-                        PanelPosition.reset()
-                    }
-                    .controlSize(.small)
                 }
             }
 
@@ -184,6 +171,30 @@ extension SettingsView {
                         .buttonStyle(.link)
                         .disabled(store.settings.displayScalePercent == 100)
                     }
+                }
+            }
+
+            group("位置") {
+                SettingRow(
+                    title: "出现位置",
+                    info: "「跟随鼠标」总在指针所在屏幕居中；「屏幕记忆」同样跟随指针，但沿用这块屏上次拖动后的位置；「主屏幕」固定在主屏；「上次位置」回到上次拖到的屏幕与位置。"
+                ) {
+                    Picker("", selection: $store.settings.panelScreenMode) {
+                        ForEach(PanelScreenMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                }
+                CardDivider()
+                SettingRow(
+                    title: "重置位置",
+                    info: "清掉拖动记忆，面板回到目标屏幕中央。"
+                ) {
+                    Button("恢复居中") {
+                        PanelPosition.reset()
+                    }
+                    .controlSize(.small)
                 }
             }
         }
