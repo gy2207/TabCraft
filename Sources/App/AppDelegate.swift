@@ -49,6 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 以系统登录项的真实状态为准，避免与设置不一致。
         SettingsStore.shared.settings.launchAtLogin = LaunchAtLogin.isEnabled
         applyIconVisibility()
+        // 启动时对齐一次系统 ⌘Tab 的占用状态，避免上次异常退出后遗留双重切换器。
+        SystemCmdTabTakeover.syncWithSettings(SettingsStore.shared.settings)
         settingsObserver = NotificationCenter.default.addObserver(
             forName: .appSettingsDidChange,
             object: nil,
@@ -56,6 +58,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.applyIconVisibility()
+                // 用户把快捷键设成 ⌘Tab 时静默接管系统切换器，不弹提示也不要求手动开启。
+                if SystemCmdTabTakeover.syncWithSettings(SettingsStore.shared.settings) {
+                    SystemCmdTabTakeover.restartDock()
+                }
             }
         }
         presentPermissionAlertIfNeeded()

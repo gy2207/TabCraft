@@ -90,7 +90,7 @@ extension SettingsView {
         }
     }
 
-    /// GitHub 头像：取一次后缓存在内存里。
+    /// GitHub 头像：先用内置默认图（或上次拉取的缓存），随后联网刷新。
     var authorAvatar: some View {
         Group {
             if let avatar = authorAvatarImage {
@@ -111,11 +111,12 @@ extension SettingsView {
 
     @MainActor
     func loadAuthorAvatar() async {
-        if authorAvatarImage != nil { return }
-        guard let url = URL(string: "https://github.com/gy2207.png?size=96") else { return }
-        guard let (data, _) = try? await URLSession.shared.data(from: url),
-              let image = NSImage(data: data) else { return }
-        authorAvatarImage = image
+        // 先贴内置图或上次缓存，不等网络；能连上 GitHub 再替换成最新头像。
+        if authorAvatarImage == nil {
+            authorAvatarImage = AuthorAvatarStore.immediate()
+        }
+        guard let remote = await AuthorAvatarStore.refresh() else { return }
+        authorAvatarImage = remote
     }
 
     var donateSheet: some View {

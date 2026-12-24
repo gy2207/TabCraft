@@ -43,12 +43,11 @@ extension SettingsView {
                 }
                 CardDivider()
                 SettingRow(title: "排序方式") {
-                    Picker("", selection: $store.settings.sortMode) {
-                        ForEach(SortMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .labelsHidden()
+                    SettingsDropdown(
+                        selection: $store.settings.sortMode,
+                        options: SortMode.allCases,
+                        label: { $0.title }
+                    )
                 }
             }
 
@@ -57,12 +56,11 @@ extension SettingsView {
                     title: "呼出后输入",
                     info: "「搜索」输入关键词即时筛选窗口；「字母直达」按应用名首字母（中文按拼音首字母）筛选候选：只有一个候选时按下字母直接切换（可在下方关闭），多个候选时角标变成 1…9，再按数字即可进入；「关闭」则只响应方向键、Tab、Return 等导航键。"
                 ) {
-                    Picker("", selection: $store.settings.inputMode) {
-                        ForEach(InputMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .labelsHidden()
+                    SettingsDropdown(
+                        selection: $store.settings.inputMode,
+                        options: InputMode.allCases,
+                        label: { $0.title }
+                    )
                 }
                 // 只在字母直达下有意义，其它输入方式下不显示这一行。
                 if store.settings.inputMode == .quickKey {

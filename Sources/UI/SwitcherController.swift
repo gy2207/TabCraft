@@ -31,10 +31,16 @@ final class SwitcherController {
     private var allItems: [WindowItem] = []
     /// 呼出面板前焦点窗口的标识（pid|标题），用于「不显示当前窗口」。
     private var frontWindowKey: String?
+    /// 呼出面板前焦点窗口的窗口号：标题不可靠时用它精确判断当前窗口。
+    private var frontWindowID: CGWindowID?
     /// 用户一旦用键盘移动过焦点，就不再补发悬停事件，避免把焦点抢回指针位置。
     private var hoverNudgeSuspended = false
 
     var onSessionEnd: (() -> Void)?
+    /// 本次会话是否已经呼出（面板可能还没真正显示出来）。
+    private var sessionPending = false
+    /// 面板呈现（激活自己、显示窗口）的延迟任务；快速点按时会被取消，直接切换。
+    private var presentTask: Task<Void, Never>?
 
     init() {
         hostingView = NSHostingView(rootView: SwitcherView(model: model))
@@ -71,9 +77,10 @@ final class SwitcherController {
     // MARK: - 显示与隐藏
 
     func show(initialBackward: Bool = false, scope: ListScope = .all, combo: HotkeyCombo? = nil) {
-        guard !panel.isVisible else { return }
+        guard !panel.isVisible, !sessionPending else { return }
         warmupTask?.cancel()
         warmupTask = nil
+        sessionPending = true
 
         currentScope = scope
         pendingInitialBackward = initialBackward
@@ -92,7 +99,8 @@ final class SwitcherController {
         model.thumbnails = [:]
 
         // 上次枚举结果足够新时直接渲染，省掉一次完整等待；随后仍会后台刷新校准。
-        let cachedItems = enumerator.recentItems().map { filtered($0, scope: scope) } ?? []
+        // 缓存可能是几十秒前的：先按当前 MRU 重排，快速连切时第二项才是真正的「上一个窗口」。
+        let cachedItems = filtered(orderedByMRU(enumerator.recentItems() ?? []), scope: scope)
         allItems = cachedItems
         if !cachedItems.isEmpty {
             model.items = cachedItems
@@ -124,6 +132,54 @@ final class SwitcherController {
         positionPanel(rows: model.items.count > 0 ? model.items.count : 6, settings: settings)
         assignQuickKeys()
         panel.alphaValue = 0
+        // 延迟呈现面板：快速点按快捷键时用户只是想在最近两个窗口间切换，
+        // 如果在延迟内就松手，则完全不弹面板、也不把自己激活到前台，直接切过去。
+        presentTask?.cancel()
+        presentTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(80))
+            guard let self, !Task.isCancelled, self.sessionPending else { return }
+            self.presentPanel()
+        }
+
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self] in
+            await self?.refresh()
+        }
+    }
+
+    /// 用当前 MRU 记录重排缓存列表：应用级按 AppMRU，应用内按窗口级 MRU。
+    /// 缓存列表是枚举时排好的，快速连切时它是过期的；这里在内存里按最新顺序重排，
+    /// 保证「再点一次」选到的是上一个窗口，而不是刚切过去的那个。
+    private func orderedByMRU(_ items: [WindowItem]) -> [WindowItem] {
+        guard model.settings.sortMode == .recent, items.count > 1 else { return items }
+        // 没记录过的应用退回它在列表里的原始位置，避免所有未知应用挤在末尾
+        // 互相比较窗口级排名，把不同应用的窗口交错排乱。
+        var appFallback: [pid_t: Int] = [:]
+        for (offset, item) in items.enumerated() where appFallback[item.pid] == nil {
+            appFallback[item.pid] = 10_000 + offset
+        }
+        var appRank: [pid_t: Int] = [:]
+        for item in items where appRank[item.pid] == nil {
+            let tracked = AppMRUTracker.shared.rank(of: item.pid)
+            appRank[item.pid] = tracked == Int.max ? (appFallback[item.pid] ?? Int.max) : tracked
+        }
+        var windowRank: [String: Int] = [:]
+        for item in items {
+            windowRank[item.id] = WindowMRUTracker.shared.rank(pid: item.pid, title: item.displayTitle)
+        }
+        return items.enumerated().sorted { lhs, rhs in
+            let leftApp = appRank[lhs.element.pid] ?? Int.max
+            let rightApp = appRank[rhs.element.pid] ?? Int.max
+            if leftApp != rightApp { return leftApp < rightApp }
+            let leftWindow = windowRank[lhs.element.id] ?? Int.max
+            let rightWindow = windowRank[rhs.element.id] ?? Int.max
+            if leftWindow != rightWindow { return leftWindow < rightWindow }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    /// 真正把面板显示出来：激活自己、成为 key window、淡入并补发悬停事件。
+    private func presentPanel() {
         // 必须强制激活：协作式 activate() 在后台常驻 App 上可能被忽略，
         // 面板拿不到 key window 状态时 SwiftUI 的 onHover 永远不会触发。
         NSApp.activate(ignoringOtherApps: true)
@@ -142,11 +198,6 @@ final class SwitcherController {
                 guard self.panel.isVisible, !self.hoverNudgeSuspended else { return }
                 self.nudgeHover()
             }
-        }
-
-        refreshTask?.cancel()
-        refreshTask = Task { [weak self] in
-            await self?.refresh()
         }
     }
 
@@ -179,6 +230,9 @@ final class SwitcherController {
             didDragPanel = false
         }
         endPanelDrag()
+        presentTask?.cancel()
+        presentTask = nil
+        sessionPending = false
         panel.orderOut(nil)
         panel.alphaValue = 1
         pendingInitialBackward = false
@@ -203,7 +257,7 @@ final class SwitcherController {
     private func warmCacheSoon() {
         warmupTask?.cancel()
         warmupTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(600))
+            try? await Task.sleep(for: .milliseconds(1200))
             guard let self, !Task.isCancelled, !self.panel.isVisible else { return }
             _ = await self.enumerator.enumerate()
         }
@@ -218,19 +272,55 @@ final class SwitcherController {
     }
 
     func moveSelection(backward: Bool) {
-        guard panel.isVisible else { return }
+        // 面板可能还没呈现出来（快速连按），这里按会话状态放行，保证按键不丢。
+        guard sessionPending else { return }
         hoverNudgeSuspended = true
         model.move(by: backward ? -1 : 1)
     }
 
     func commitSelection() {
-        guard panel.isVisible else { return }
-        let index = model.selectedIndex
-        guard model.items.indices.contains(index) else {
-            cancel()
+        guard sessionPending else { return }
+        // 冷启动第一次呼出时列表可能还没枚举完：等一次再切，避免快速点按丢事件。
+        guard !model.items.isEmpty else {
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(120))
+                guard let self, self.sessionPending else { return }
+                if self.model.items.isEmpty {
+                    self.cancel()
+                } else {
+                    self.commitSelection()
+                }
+            }
             return
         }
+        // 面板已经弹出时尊重用户的选择；还没弹出（快速点按）则直接挑「不是当前窗口」的那一项，
+        // 不再依赖缓存列表的顺序，避免选到当前窗口导致看起来没切换。
+        let index = panel.isVisible ? model.selectedIndex : quickTapTargetIndex()
         commit(at: index)
+    }
+
+    /// 快速点按的目标窗口：跳过当前窗口/当前应用，保证每次点按都能产生一次可见的切换。
+    private func quickTapTargetIndex() -> Int {
+        let items = model.items
+        guard items.count > 1 else { return 0 }
+        if pendingInitialBackward { return items.count - 1 }
+        // 优先按窗口号跳过当前窗口：AX 标题与 CGWindowList 标题常不一致，
+        // 用标题比较会把当前窗口当成目标，切过去等于没切。
+        if let windowID = frontWindowID,
+           let index = items.firstIndex(where: { $0.windowID != windowID }) {
+            return index
+        }
+        if let key = frontWindowKey,
+           let index = items.firstIndex(where: { Self.windowKey(pid: $0.pid, title: $0.displayTitle) != key }) {
+            return index
+        }
+        let frontPid = frontWindowKey.flatMap { pid_t($0.split(separator: "|").first ?? "") }
+            ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if let frontPid, frontPid != getpid(),
+           let index = items.firstIndex(where: { $0.pid != frontPid }) {
+            return index
+        }
+        return min(1, items.count - 1)
     }
 
     // MARK: - 偏好设置
@@ -299,7 +389,9 @@ final class SwitcherController {
     private func refresh() async {
         let previousSelectedID = model.selectedID
         let result = await enumerator.enumerate()
-        guard !Task.isCancelled, panel.isVisible else { return }
+        // 面板是延迟呈现的，枚举可能先于它完成；这里按会话状态判断，
+        // 否则会把结果丢掉，面板呈现后一直停在「加载中」。
+        guard !Task.isCancelled, sessionPending else { return }
 
         let items = filtered(result.items, scope: currentScope)
         // 枚举偶尔拿不到辅助功能数据而返回空列表；此时若直接覆盖，面板会突然变成
@@ -337,9 +429,14 @@ final class SwitcherController {
     /// 开启「不显示当前窗口」时再排除呼出前的焦点窗口；若它是唯一窗口则保留，避免空面板。
     private func filtered(_ items: [WindowItem], scope: ListScope) -> [WindowItem] {
         let result = scope.apply(to: items)
-        guard model.settings.hideCurrentWindow, let key = frontWindowKey else { return result }
-        let kept = result.filter {
-            Self.windowKey(pid: $0.pid, title: $0.displayTitle) != key
+        guard model.settings.hideCurrentWindow else { return result }
+        let kept: [WindowItem]
+        if let windowID = frontWindowID {
+            kept = result.filter { $0.windowID != windowID }
+        } else if let key = frontWindowKey {
+            kept = result.filter { Self.windowKey(pid: $0.pid, title: $0.displayTitle) != key }
+        } else {
+            return result
         }
         return kept.isEmpty ? result : kept
     }
@@ -462,11 +559,15 @@ final class SwitcherController {
     /// 顺带记下它的标识，供「不显示当前窗口」过滤使用。
     private func noteFrontmostWindow() {
         frontWindowKey = nil
+        frontWindowID = nil
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
         let element = AXUIElementCreateApplication(app.processIdentifier)
         guard let window = AXBridge.element(element, kAXFocusedWindowAttribute as CFString),
               let title = AXBridge.string(window, kAXTitleAttribute as CFString) else { return }
+        // AX 标题与 CGWindowList 的标题经常不一致（例如 Chrome 会多出「 - 内存用量高 …」后缀），
+        // 窗口号才是判断「是不是同一个窗口」的可靠依据。
+        frontWindowID = AXBridge.windowID(of: window)
         WindowMRUTracker.shared.note(pid: app.processIdentifier, title: title)
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         frontWindowKey = Self.windowKey(
@@ -586,17 +687,18 @@ final class SwitcherController {
             return
         }
 
+        // 先记账再激活：快速连切时下一次呼出必须立刻看到正确顺序，
+        // 系统激活通知会晚一拍，不能依赖它。
+        WindowMRUTracker.shared.note(pid: item.pid, title: item.displayTitle)
+        AppMRUTracker.shared.note(pid: item.pid)
+
         hidePanel()
         // 主动放弃前台身份，否则切换器会一直占着激活状态，目标应用拿不到键盘焦点。
         NSApp.deactivate()
         // 等切换器面板完全收起后再激活目标，避免目标应用被仍处于 key 状态的窗口压制。
         Task { @MainActor in
             let succeeded = WindowActions.activate(item)
-            if succeeded {
-                // 切换成功才记账：窗口级 MRU 只应反映真正用过的窗口。
-                WindowMRUTracker.shared.note(pid: item.pid, title: item.displayTitle)
-                return
-            }
+            if succeeded { return }
             // 激活失败：重新弹出面板并提示，避免用户以为已经切过去了。
             guard !panel.isVisible else { return }
             show(scope: currentScope, combo: nil)

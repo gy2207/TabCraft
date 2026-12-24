@@ -5,8 +5,6 @@ struct SettingsView: View {
     @Bindable var store = SettingsStore.shared
 
     @State var permissionTick = 0
-    @State var takeoverEnabled = SystemCmdTabTakeover.isDisabled()
-    @State var showRestartAlert = false
     @State var launchError: String?
     @State var updateStatus: UpdateStatus = .idle
     @State var showAppPicker = false
@@ -26,14 +24,6 @@ struct SettingsView: View {
         .frame(minWidth: 700, minHeight: 440)
         .onAppear { RuntimeStats.shared.start() }
         .onDisappear { RuntimeStats.shared.stop() }
-        .alert("系统快捷键已修改", isPresented: $showRestartAlert) {
-            Button("重启 Dock") {
-                SystemCmdTabTakeover.restartDock()
-            }
-            Button("稍后", role: .cancel) {}
-        } message: {
-            Text("重启 Dock 后生效；如果 ⌘Tab 仍被系统占用，请重新登录 macOS。接管期间请保持本 App 运行。")
-        }
         .alert("无法更新开机自启动", isPresented: Binding(
             get: { launchError != nil },
             set: { if !$0 { launchError = nil } }

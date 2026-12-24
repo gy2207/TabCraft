@@ -30,6 +30,75 @@ struct SettingsCard<Content: View>: View {
 /// 控件列的最大宽度：控件整体靠右对齐，滑杆等会拉伸的控件也不会铺满整行。
 enum SettingsMetrics {
     static let controlWidth: CGFloat = 300
+    /// 下拉菜单统一宽度：同一页里长短不一会显得凌乱。
+    static let pickerWidth: CGFloat = 140
+}
+
+/// 统一样式的下拉菜单：固定宽度，保证同一页里所有下拉等宽且右边缘对齐。
+/// 用原生 NSPopUpButton 承载，宽度完全可控（SwiftUI 的菜单样式会按内容自适应，无法统一）。
+struct SettingsDropdown<Value: Hashable>: NSViewRepresentable {
+    @Binding var selection: Value
+    let options: [Value]
+    let label: (Value) -> String
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeNSView(context: Context) -> FixedPopUpButton {
+        let button = FixedPopUpButton(frame: NSRect(x: 0, y: 0, width: SettingsMetrics.pickerWidth, height: 22), pullsDown: false)
+        button.controlSize = .small
+        button.font = .systemFont(ofSize: 12)
+        button.bezelStyle = .rounded
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.selectionChanged(_:))
+        rebuild(button)
+        return button
+    }
+
+    func updateNSView(_ button: FixedPopUpButton, context: Context) {
+        context.coordinator.parent = self
+        rebuild(button)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: FixedPopUpButton, context: Context) -> CGSize? {
+        CGSize(width: SettingsMetrics.pickerWidth, height: nsView.intrinsicContentSize.height)
+    }
+
+    private func rebuild(_ button: FixedPopUpButton) {
+        button.fixedWidth = SettingsMetrics.pickerWidth
+        button.removeAllItems()
+        for option in options {
+            button.addItem(withTitle: label(option))
+        }
+        if let index = options.firstIndex(of: selection) {
+            button.selectItem(at: index)
+        }
+        button.invalidateIntrinsicContentSize()
+    }
+
+    final class Coordinator: NSObject {
+        var parent: SettingsDropdown
+
+        init(parent: SettingsDropdown) {
+            self.parent = parent
+        }
+
+        @objc func selectionChanged(_ sender: NSPopUpButton) {
+            let index = sender.indexOfSelectedItem
+            guard parent.options.indices.contains(index) else { return }
+            parent.selection = parent.options[index]
+        }
+    }
+}
+
+/// 宽度恒定的弹出按钮，避免标题长短导致宽度抖动。
+final class FixedPopUpButton: NSPopUpButton {
+    var fixedWidth: CGFloat = SettingsMetrics.pickerWidth
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: fixedWidth, height: super.intrinsicContentSize.height)
+    }
 }
 
 /// 左标签、右控件的标准行，保证各页控件边界对齐。

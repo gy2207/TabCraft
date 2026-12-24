@@ -10,12 +10,11 @@ extension SettingsView {
                     title: "玻璃类型",
                     info: "液态玻璃需要 macOS 26 或更高版本，其它系统自动使用毛玻璃。"
                 ) {
-                    Picker("", selection: $store.settings.glassKind) {
-                        ForEach(GlassKind.allCases) { kind in
-                            Text(kind.title).tag(kind)
-                        }
-                    }
-                    .labelsHidden()
+                    SettingsDropdown(
+                        selection: $store.settings.glassKind,
+                        options: GlassKind.allCases,
+                        label: { $0.title }
+                    )
                 }
                 CardDivider()
                 SettingRow(
@@ -29,12 +28,11 @@ extension SettingsView {
                 }
                 CardDivider()
                 SettingRow(title: "色调") {
-                    Picker("", selection: $store.settings.tint) {
-                        ForEach(GlassTint.allCases) { tint in
-                            Text(tint.title).tag(tint)
-                        }
-                    }
-                    .labelsHidden()
+                    SettingsDropdown(
+                        selection: $store.settings.tint,
+                        options: GlassTint.allCases,
+                        label: { $0.title }
+                    )
                 }
             }
 
@@ -43,12 +41,11 @@ extension SettingsView {
                     title: "焦点样式",
                     info: "选中窗口的描边风格：浅色更轻，深色更醒目。"
                 ) {
-                    Picker("", selection: $store.settings.focusStyle) {
-                        ForEach(FocusStyle.allCases) { style in
-                            Text(style.title).tag(style)
-                        }
-                    }
-                    .labelsHidden()
+                    SettingsDropdown(
+                        selection: $store.settings.focusStyle,
+                        options: FocusStyle.allCases,
+                        label: { $0.title }
+                    )
                 }
                 CardDivider()
                 SettingRow(title: "圆角", info: "面板与窗口卡片的圆角半径。") {
@@ -113,36 +110,33 @@ extension SettingsView {
         VStack(alignment: .leading, spacing: 20) {
             group("排列") {
                 SettingRow(title: "排列方向") {
-                    Picker("", selection: $store.settings.layout) {
-                        ForEach(LayoutOrientation.allCases) { orientation in
-                            Text(orientation.title).tag(orientation)
-                        }
-                    }
-                    .labelsHidden()
+                    SettingsDropdown(
+                        selection: $store.settings.layout,
+                        options: LayoutOrientation.allCases,
+                        label: { $0.title }
+                    )
                 }
                 CardDivider()
                 SettingRow(
                     title: "显示内容",
                     info: "「仅图标」只显示应用图标与窗口标题，不加载缩略图，速度更快。"
                 ) {
-                    Picker("", selection: $store.settings.displayStyle) {
-                        ForEach(DisplayStyle.allCases) { style in
-                            Text(style.title).tag(style)
-                        }
-                    }
-                    .labelsHidden()
+                    SettingsDropdown(
+                        selection: $store.settings.displayStyle,
+                        options: DisplayStyle.allCases,
+                        label: { $0.title }
+                    )
                 }
                 CardDivider()
                 SettingRow(
                     title: "切换单位",
                     info: "「按应用」每个应用只出现一次，激活它最前面的窗口。"
                 ) {
-                    Picker("", selection: $store.settings.grouping) {
-                        ForEach(GroupingMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .labelsHidden()
+                    SettingsDropdown(
+                        selection: $store.settings.grouping,
+                        options: GroupingMode.allCases,
+                        label: { $0.title }
+                    )
                 }
             }
 
@@ -179,12 +173,11 @@ extension SettingsView {
                     title: "出现位置",
                     info: "「跟随鼠标」总在指针所在屏幕居中；「屏幕记忆」同样跟随指针，但沿用这块屏上次拖动后的位置；「主屏幕」固定在主屏；「上次位置」回到上次拖到的屏幕与位置。"
                 ) {
-                    Picker("", selection: $store.settings.panelScreenMode) {
-                        ForEach(PanelScreenMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .labelsHidden()
+                    SettingsDropdown(
+                        selection: $store.settings.panelScreenMode,
+                        options: PanelScreenMode.allCases,
+                        label: { $0.title }
+                    )
                 }
                 CardDivider()
                 SettingRow(

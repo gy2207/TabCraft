@@ -3,9 +3,15 @@ import ApplicationServices
 
 @MainActor
 enum WindowActions {
+    /// 每次切换的代号：快速连切时，旧的「补激活」任务必须作废，
+    /// 否则它会在下一次切换之后把焦点抢回上一个目标，看起来像切不过去。
+    private static var activationGeneration = 0
+
     /// 激活成功返回 true；找不到目标窗口 / 应用已退出等同步失败返回 false，供调用方提示用户。
     @discardableResult
     static func activate(_ item: WindowItem) -> Bool {
+        activationGeneration += 1
+        let generation = activationGeneration
         // 本程序窗口：直接按窗口号把对应窗口提到最前。
         if item.pid == getpid() {
             NSApp.activate(ignoringOtherApps: true)
@@ -31,7 +37,7 @@ enum WindowActions {
             AXBridge.setBool(element, kAXMinimizedAttribute as CFString, false)
             app.activate()
             focus(element, on: app)
-            verifyLater(app: app, element: element)
+            verifyLater(app: app, element: element, generation: generation)
             return true
 
         case .dockItem:
@@ -45,16 +51,18 @@ enum WindowActions {
                 fallbackElement = window
                 succeeded = true
             }
-            verifyLater(app: app, element: fallbackElement)
+            verifyLater(app: app, element: fallbackElement, generation: generation)
             return succeeded
         }
     }
 
     /// 激活由系统异步完成：稍后再确认前台应用与焦点窗口，
     /// 避免切换后焦点仍停留在切换器或上一个应用上。
-    private static func verifyLater(app: NSRunningApplication, element: AXUIElement?) {
+    /// 只补一次、且必须是最近一次切换，防止快速连切时互相打架。
+    private static func verifyLater(app: NSRunningApplication, element: AXUIElement?, generation: Int) {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(80))
+            guard generation == activationGeneration else { return }
             ensureFrontmost(app)
             if let element {
                 focus(element, on: app)

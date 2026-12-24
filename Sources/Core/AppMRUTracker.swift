@@ -19,13 +19,17 @@ final class AppMRUTracker {
             queue: .main
         ) { [weak self] notification in
             guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            let pid = application.processIdentifier
-            guard pid != getpid() else { return }
-            self?.order.removeAll { $0 == pid }
-            self?.order.insert(pid, at: 0)
-            if self?.order.count ?? 0 > 80 {
-                self?.order.removeLast()
-            }
+            self?.note(pid: application.processIdentifier)
+        }
+    }
+
+    /// 主动记账：切换成功后立即生效，不必等系统激活通知——快速连切时通知会晚一拍。
+    func note(pid: pid_t) {
+        guard pid != getpid() else { return }
+        order.removeAll { $0 == pid }
+        order.insert(pid, at: 0)
+        if order.count > 80 {
+            order.removeLast()
         }
     }
 

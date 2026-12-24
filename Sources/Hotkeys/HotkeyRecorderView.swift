@@ -8,46 +8,46 @@ struct HotkeyRecorderView: View {
     @State private var monitor: Any?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                Text(combo.displayString)
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .frame(minWidth: 96)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.secondary.opacity(isRecording ? 0.22 : 0.12))
-                    )
+        HStack(spacing: 6) {
+            Text(combo.displayString)
+                .font(.system(size: 13, weight: .medium, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: HotkeyKeyCap.width, height: HotkeyKeyCap.height)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.secondary.opacity(isRecording ? 0.22 : 0.12))
+                )
 
-                Button(isRecording ? "请按下快捷键…" : "录制") {
-                    isRecording ? stopRecording() : startRecording()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Button("恢复默认") {
-                    combo = defaultCombo
-                }
-                .buttonStyle(.link)
-                .disabled(isRecording)
+            Button(isRecording ? "按下快捷键…" : "录制") {
+                isRecording ? stopRecording() : startRecording()
             }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .frame(width: HotkeyKeyCap.recordWidth)
 
+            Button("恢复默认") {
+                combo = defaultCombo
+            }
+            .buttonStyle(.link)
+            .lineLimit(1)
+            .fixedSize()
+            .disabled(isRecording)
+
+            // Command 侧别与快捷键放在同一行，宽度与其它下拉保持一致。
             if combo.modifierFlags.contains(.command) {
-                HStack(spacing: 8) {
-                    Text("Command 键")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                    Picker("", selection: $combo.commandSide) {
-                        Text("左右都触发").tag(CommandSide.any)
-                        Text("仅左 ⌘").tag(CommandSide.left)
-                        Text("仅右 ⌘").tag(CommandSide.right)
+                SettingsDropdown(
+                    selection: $combo.commandSide,
+                    options: CommandSide.allCases,
+                    label: {
+                        switch $0 {
+                        case .any: return "左右都触发"
+                        case .left: return "仅左 ⌘"
+                        case .right: return "仅右 ⌘"
+                        }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .font(.system(size: 12))
-                    .frame(width: 120)
-                }
+                )
+                .help("限制左 / 右 Command 才触发")
             }
         }
         .onDisappear {
@@ -93,6 +93,13 @@ struct HotkeyRecorderView: View {
     }
 }
 
+/// 键帽与录制按钮的统一尺寸：三处快捷键录制的「框框」必须一样大。
+enum HotkeyKeyCap {
+    static let width: CGFloat = 92
+    static let height: CGFloat = 24
+    static let recordWidth: CGFloat = 46
+}
+
 enum KeyLabel {
     static func text(for keyCode: UInt16, characters: String? = nil) -> String {
         switch keyCode {
@@ -125,29 +132,30 @@ struct ReverseKeyRecorderView: View {
     @State private var monitor: Any?
 
     var body: some View {
-        HStack(spacing: 10) {
-            Text("反向切换键")
-
+        HStack(spacing: 6) {
             Text(displayString)
                 .font(.system(size: 13, weight: .medium, design: .rounded))
-                .frame(minWidth: 72)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: HotkeyKeyCap.width, height: HotkeyKeyCap.height)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(Color.secondary.opacity(isRecording ? 0.22 : 0.12))
                 )
 
-            Button(isRecording ? "请按键…" : "录制") {
+            Button(isRecording ? "按下按键…" : "录制") {
                 isRecording ? stopRecording() : startRecording()
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .frame(width: HotkeyKeyCap.recordWidth)
 
             Button("恢复默认") {
                 keyCode = 50
             }
             .buttonStyle(.link)
+            .lineLimit(1)
+            .fixedSize()
             .disabled(isRecording)
         }
         .onDisappear {

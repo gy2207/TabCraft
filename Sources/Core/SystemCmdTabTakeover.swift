@@ -61,4 +61,15 @@ enum SystemCmdTabTakeover {
         process.arguments = ["Dock"]
         try? process.run()
     }
+
+    /// 让系统 ⌘Tab 的占用状态跟随设置：任一快捷键用到 ⌘Tab 就静默关闭系统切换器，
+    /// 都不再用到时恢复。返回状态是否发生变化，调用方可据此重启 Dock 让改动立即生效。
+    @discardableResult
+    static func syncWithSettings(_ settings: AppSettings) -> Bool {
+        let needsTakeover = settings.isEnabled
+            && (settings.hotkey.isCommandTab
+                || (settings.secondaryHotkeyEnabled && settings.secondaryHotkey.isCommandTab))
+        guard needsTakeover != isDisabled() else { return false }
+        return setDisabled(needsTakeover)
+    }
 }

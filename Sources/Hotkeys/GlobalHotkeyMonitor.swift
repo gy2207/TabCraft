@@ -292,6 +292,14 @@ final class GlobalHotkeyMonitor {
             let handlesCommandTab = combo.isCommandTab
                 || (settings.secondaryHotkeyEnabled && settings.secondaryHotkey.isCommandTab)
             if handlesCommandTab, keyCode == 48, flags == .maskCommand {
+                // 系统 ⌘Tab 已被本程序关闭，只配置了一侧时另一侧不能变成「按了没反应」的死键，
+                // 这里沿用已配置的那个 ⌘Tab 快捷键与它的窗口范围。
+                if let fallback = singleSideCommandTabFallback(settings) {
+                    if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                        deliver(backward: false, combo: fallback.combo, scope: fallback.scope)
+                    }
+                    swallowedKeyCodes.insert(keyCode)
+                }
                 return nil
             }
 
@@ -353,6 +361,20 @@ final class GlobalHotkeyMonitor {
         return commandSide == combo.commandSide
     }
 
+    /// 只配置了一个 ⌘Tab 侧别时，另一侧的 ⌘Tab 沿用同一个快捷键，避免出现无响应。
+    private func singleSideCommandTabFallback(_ settings: AppSettings) -> (combo: HotkeyCombo, scope: ListScope)? {
+        var candidates: [(HotkeyCombo, ListScope)] = []
+        if settings.hotkey.isCommandTab {
+            candidates.append((settings.hotkey, settings.hotkeyScope))
+        }
+        if settings.secondaryHotkeyEnabled, settings.secondaryHotkey.isCommandTab,
+           settings.secondaryHotkey != settings.hotkey {
+            candidates.append((settings.secondaryHotkey, settings.secondaryScope))
+        }
+        guard candidates.count == 1 else { return nil }
+        return (candidates[0].0, candidates[0].1)
+    }
+
     /// 事件点击回调必须尽快返回：界面展示 / 切换一律排到下次主循环执行，
     /// 否则回调超时会被系统禁用，期间的事件可能丢失，修饰键会停留在按下状态。
     private func deliver(backward: Bool, combo: HotkeyCombo, scope: ListScope) {
@@ -368,10 +390,12 @@ final class GlobalHotkeyMonitor {
         }
         let generation = sessionGeneration
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.sessionGeneration == generation else { return }
+            guard let self else { return }
             if isBegin {
+                // 起点事件必须送达：极快点按时，松手事件可能抢在前面推进了代号，
+                // 若在这里丢掉，整次按键就没有任何反应，表现为「快速切换不生效」。
                 self.onBegin?(backward, scope, combo)
-            } else {
+            } else if self.sessionGeneration == generation {
                 self.onAdvance?(backward)
             }
         }
