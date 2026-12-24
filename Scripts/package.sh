@@ -43,6 +43,18 @@ for ARCH in arm64 x86_64; do
   ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
   shasum -a 256 "$ZIP"
 
+  # 打包 dmg：App + 「应用程序」快捷方式，挂载后直接拖入即可安装。
+  STAGE="$OUT/dmg-stage"
+  rm -rf "$STAGE"
+  mkdir -p "$STAGE"
+  ditto "$APP" "$STAGE/TabCraft.app"
+  ln -s /Applications "$STAGE/Applications"
+  DMG="$OUT/TabCraft-$VERSION-macOS-$ARCH.dmg"
+  rm -f "$DMG"
+  hdiutil create -volname "TabCraft" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+  shasum -a 256 "$DMG"
+  rm -rf "$STAGE"
+
   rm -rf "$APP" "$DERIVED"
 done
 

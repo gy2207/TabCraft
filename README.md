@@ -84,10 +84,10 @@ TabCraft 是一款面向 macOS 14+ 的原生级窗口切换器。它补足了系
 
 ## 下载安装
 
-从 [GitHub Releases](https://github.com/gy2207/TabCraft/releases) 按芯片下载对应安装包，解压后将 `TabCraft.app` 拖入「应用程序」：
+从 [GitHub Releases](https://github.com/gy2207/TabCraft/releases) 按芯片下载对应安装包。推荐直接下载 `dmg`，挂载后把 `TabCraft` 拖进「应用程序」；`zip` 解压后同样拖入即可：
 
-- Apple 芯片：`TabCraft-<版本>-macOS-arm64.zip`
-- Intel 芯片：`TabCraft-<版本>-macOS-x86_64.zip`
+- Apple 芯片：`TabCraft-<版本>-macOS-arm64.dmg` / `.zip`
+- Intel 芯片：`TabCraft-<版本>-macOS-x86_64.dmg` / `.zip`
 
 应用内「检查更新」会自动选择与当前芯片匹配的安装包。
 
@@ -121,7 +121,7 @@ brew install xcodegen
 ./Scripts/package.sh
 ```
 
-脚本会在 `dist/` 下生成 `TabCraft-<版本>-macOS-arm64.zip` 与 `TabCraft-<版本>-macOS-x86_64.zip`，并校验各自架构与签名。
+脚本会在 `dist/` 下生成 arm64 / x86_64 两种芯片的 `dmg` 与 `zip`（`TabCraft-<版本>-macOS-<架构>.dmg` / `.zip`），并校验各自架构与签名。
 
 构建产物位于 `build/TabCraft.app`。脚本会使用稳定的 designated requirement 重新签名，重新编译不会导致已授予的系统权限失效。
 
