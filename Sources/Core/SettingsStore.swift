@@ -111,8 +111,39 @@ enum FocusStyle: String, Codable, CaseIterable, Identifiable {
     var title: String { self == .light ? "浅色" : "深色" }
 }
 
-enum FilterRuleKind: String, Codable, CaseIterable, Identifiable {
-    case appName
+/// 菜单栏图标构图：箭头穿过 ⌘，或 ⌘ + 右下角斜箭头角标。
+enum IconStyle: String, Codable, CaseIterable, Identifiable {
+    case classic
+    case passThrough
+    case badge
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .classic: return "经典线稿"
+        case .passThrough: return "箭头穿过 ⌘"
+        case .badge: return "⌘ + 角标"
+        }
+    }
+}
+
+/// App 图标（Dock 与关于页）构图：经典线稿、箭头穿过、⌘ + 角标。
+enum AppIconStyle: String, Codable, CaseIterable, Identifiable {
+    case classic
+    case passThrough
+    case badge
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .classic: return "经典线稿"
+        case .passThrough: return "箭头穿过 ⌘"
+        case .badge: return "⌘ + 角标"
+        }
+    }
+}
+
+enum FilterRuleKind: String, Codable, CaseIterable, Identifiable {    case appName
     case bundleID
     case windowTitle
 
@@ -181,6 +212,10 @@ struct AppSettings: Codable {
     var showInMenuBar: Bool = true
     /// 是否在 Dock 显示图标；两个位置可以同时开启。
     var showInDock: Bool = false
+    /// 菜单栏图标的构图。
+    var menuBarIconStyle: IconStyle = .passThrough
+    /// App 图标（Dock 与关于页）的构图。
+    var appIconStyle: AppIconStyle = .classic
     /// 是否开机自启动。
     var launchAtLogin: Bool = false
     var grouping: GroupingMode = .window
@@ -242,6 +277,8 @@ struct AppSettings: Codable {
         showInMenuBar = try container.decodeIfPresent(Bool.self, forKey: .showInMenuBar) ?? fallback.showInMenuBar
         // 旧版本只有菜单栏开关，Dock 显示与菜单栏互斥；升级时沿用该行为。
         showInDock = try container.decodeIfPresent(Bool.self, forKey: .showInDock) ?? (!showInMenuBar)
+        menuBarIconStyle = try container.decodeIfPresent(IconStyle.self, forKey: .menuBarIconStyle) ?? fallback.menuBarIconStyle
+        appIconStyle = try container.decodeIfPresent(AppIconStyle.self, forKey: .appIconStyle) ?? fallback.appIconStyle
         launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? fallback.launchAtLogin
         grouping = try container.decodeIfPresent(GroupingMode.self, forKey: .grouping) ?? fallback.grouping
         inputMode = try container.decodeIfPresent(InputMode.self, forKey: .inputMode) ?? .search

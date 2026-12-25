@@ -22,6 +22,10 @@ extension SettingsView {
                         Text("macOS 14+ 原生窗口切换器")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
+                        Text("⌘Tab 接管 · 缩略图预览 · 字母直达 · 窗口操作")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
                     }
                     Spacer(minLength: 12)
                     VStack(alignment: .trailing, spacing: 6) {

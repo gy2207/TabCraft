@@ -65,6 +65,28 @@ extension SettingsView {
                             .frame(width: 42, alignment: .trailing)
                     }
                 }
+                CardDivider()
+                SettingRow(
+                    title: "App 图标",
+                    info: "Dock 与关于页显示的图标，运行时可切换，Finder 里的 .app 文件图标不受影响。"
+                ) {
+                    SettingsDropdown(
+                        selection: $store.settings.appIconStyle,
+                        options: AppIconStyle.allCases,
+                        label: { $0.title }
+                    )
+                }
+                CardDivider()
+                SettingRow(
+                    title: "菜单栏图标",
+                    info: "菜单栏显示的小图标，18pt 模板图，跟随系统深浅色。"
+                ) {
+                    SettingsDropdown(
+                        selection: $store.settings.menuBarIconStyle,
+                        options: IconStyle.allCases,
+                        label: { $0.title }
+                    )
+                }
             }
 
             VStack(alignment: .leading, spacing: 8) {

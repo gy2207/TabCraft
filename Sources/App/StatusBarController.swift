@@ -17,7 +17,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     private func configure() {
         if let button = statusItem.button {
-            button.image = MenuBarIcon.image()
+            button.image = MenuBarIcon.image(style: SettingsStore.shared.settings.menuBarIconStyle)
             button.image?.isTemplate = true
             button.imagePosition = .imageOnly
         }
@@ -55,6 +55,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     func setVisible(_ visible: Bool) {
         statusItem.isVisible = visible
+    }
+
+    /// 图标构图变化时立刻替换菜单栏图标
+    func updateIcon(style: IconStyle) {
+        guard let button = statusItem.button else { return }
+        let image = MenuBarIcon.image(style: style)
+        image.isTemplate = true
+        button.image = image
     }
 
     func menuWillOpen(_ menu: NSMenu) {

@@ -85,6 +85,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applyIconVisibility() {
         let settings = SettingsStore.shared.settings
         statusBar?.setVisible(settings.showInMenuBar)
+        statusBar?.updateIcon(style: settings.menuBarIconStyle)
+        // Dock 与关于页读的是 applicationIconImage，跟着设置里的构图实时刷新
+        NSApp.applicationIconImage = MenuBarIcon.appIcon(style: settings.appIconStyle)
         if settings.showInDock {
             NSApp.setActivationPolicy(.regular)
         } else if switcher?.isSettingsVisible != true {
