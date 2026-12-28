@@ -178,7 +178,8 @@ final class WindowEnumerator {
                 isOnScreen: window.isOnScreen,
                 isMinimized: record?.isMinimized ?? false,
                 axElement: record?.element,
-                app: application
+                app: application,
+                isStateUnverified: record == nil && (capabilitiesByPID[window.pid] ?? .screenCaptureOnly) == .screenCaptureOnly
             )
 
             if item.isMinimized {

@@ -693,7 +693,7 @@ private struct WindowRow: View {
                         StatusBadge(text: "隐藏")
                     } else if !item.isAppOnly && item.isMinimized {
                         StatusBadge(text: "最小化")
-                    } else if !item.isAppOnly && !item.isOnScreen {
+                    } else if !item.isAppOnly && !item.isOnScreen && !item.isStateUnverified {
                         StatusBadge(text: "其它空间")
                     }
                 }
@@ -804,7 +804,7 @@ private struct IconRow: View {
                         StatusBadge(text: "隐藏")
                     } else if !item.isAppOnly && item.isMinimized {
                         StatusBadge(text: "最小化")
-                    } else if !item.isAppOnly && !item.isOnScreen {
+                    } else if !item.isAppOnly && !item.isOnScreen && !item.isStateUnverified {
                         StatusBadge(text: "其它空间")
                     }
                 }

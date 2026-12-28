@@ -15,6 +15,9 @@ struct WindowItem: Identifiable {
     let app: NSRunningApplication?
     /// 应用级条目：应用仍在运行，但已经没有任何窗口（例如 ⌘W 关闭了最后一个窗口）。
     var isAppOnly: Bool = false
+    /// 状态不可判定：拿不到辅助功能记录的不透明应用（微信、Telegram 等），
+    /// 窗口离屏时无法区分它是最小化还是停在其它的桌面，此时不显示「最小化 / 其它空间」标签。
+    var isStateUnverified: Bool = false
 
     var displayTitle: String {
         title.isEmpty ? appName : title
