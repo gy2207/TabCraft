@@ -1036,7 +1036,8 @@ final class SwitcherController {
         guard panel.isVisible else { return false }
 
         // 面板显示时按 ⌘, 直接切到偏好设置。
-        let commandFlags = modifierFlags.intersection([.command, .option, .control, .shift])
+        // 呼出用的修饰键（⌥Tab 时是 ⌥）会一直按着，判定时忽略 ⌥，否则 ⌥Tab 用户的窗口操作全部失效。
+        let commandFlags = modifierFlags.intersection([.command, .control])
         if keyCode == 43, commandFlags == .command {
             hidePanel()
             showSettings()
@@ -1081,7 +1082,7 @@ final class SwitcherController {
             } else if !model.query.isEmpty {
                 deleteQueryCharacter()
             } else if model.settings.quickCloseEnabled,
-                      modifierFlags.intersection([.command, .option, .control]) == .command {
+                      modifierFlags.intersection([.command, .control]) == .command {
                 quickCloseSelected()
             }
             return true

@@ -431,7 +431,9 @@ struct SwitcherView: View {
 
     private var footer: some View {
         // 三段式横排：左侧操作提示、中间计数、右侧当前快捷键，用 Spacer 隔开避免文字互相覆盖。
-        HStack(spacing: 12) {
+        // 面板很窄（显示大小调小时）间距与字号一起收一点，避免「⌘⌫ 关闭」被折成两行。
+        let factor = CGFloat(settings.displayScalePercent) / 100
+        return HStack(spacing: 12 * factor) {
             if model.settings.quickCloseEnabled {
                 Text("⌘⌫ 关闭")
             }
@@ -445,12 +447,12 @@ struct SwitcherView: View {
             }
             Text("⎋ 取消")
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
 
             footerStatus
                 .fixedSize()
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
 
             Text(model.activeHotkeyLabel.isEmpty ? settings.hotkey.displayString : model.activeHotkeyLabel)
                 .font(.system(size: 10, weight: .medium, design: .rounded))
@@ -459,7 +461,9 @@ struct SwitcherView: View {
                 .background(Capsule().fill(Color.white.opacity(0.1)))
                 .fixedSize()
         }
-        .font(.system(size: 10))
+        .font(.system(size: max(9, 10 * factor)))
+        .lineLimit(1)
+        .fixedSize(horizontal: false, vertical: true)
         .foregroundStyle(.secondary)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

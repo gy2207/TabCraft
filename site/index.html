@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TabCraft — 按窗口切换，而不是按应用</title>
+<meta name="description" content="TabCraft 是一个 macOS 窗口切换器：直接切到每一个窗口，缩略图带最后一帧，支持字母直达、拼音搜索、双快捷键与多屏记忆。免费，无需账号。">
+<meta name="theme-color" content="#08090c">
+<link rel="icon" href="assets/app-icon.png">
+<style>
+  /* ---------- tokens ---------- */
+  :root{
+    --ink:#08090c;
+    --surface:#0f1116;
+    --surface-2:#141822;
+    --line:rgba(255,255,255,.09);
+    --line-strong:rgba(255,255,255,.16);
+    --text:#edeff4;
+    --muted:#9aa3b4;
+    --accent:#ff7a5c;
+    --accent-ink:#1a0f0b;
+    --radius:16px;
+    --maxw:1120px;
+    --sans:"SF Pro Display","SF Pro Text",-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"Cascadia Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+  body{
+    margin:0;
+    background:var(--ink);
+    color:var(--text);
+    font-family:var(--sans);
+    font-size:16px;
+    line-height:1.65;
+    -webkit-font-smoothing:antialiased;
+    text-rendering:optimizeLegibility;
+  }
+  img{max-width:100%;display:block}
+  a{color:inherit;text-decoration:none}
+  h1,h2,h3{line-height:1.18;letter-spacing:-.02em;margin:0;font-weight:640}
+  p{margin:0}
+  ::selection{background:var(--accent);color:var(--accent-ink)}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+
+  /* fine grid backdrop, no glowing orb */
+  .grid-bg{
+    position:fixed;inset:0;z-index:-1;
+    background-image:radial-gradient(rgba(255,255,255,.055) 1px,transparent 1px);
+    background-size:26px 26px;
+    mask-image:radial-gradient(120% 80% at 50% 0%,#000 0%,transparent 72%);
+    -webkit-mask-image:radial-gradient(120% 80% at 50% 0%,#000 0%,transparent 72%);
+  }
+
+  .wrap{max-width:var(--maxw);margin:0 auto;padding:0 24px}
+
+  /* ---------- nav ---------- */
+  header.nav{
+    position:sticky;top:0;z-index:50;
+    background:rgba(8,9,12,.72);
+    backdrop-filter:saturate(160%) blur(14px);
+    -webkit-backdrop-filter:saturate(160%) blur(14px);
+    border-bottom:1px solid var(--line);
+  }
+  .nav-inner{display:flex;align-items:center;gap:24px;height:62px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:620;letter-spacing:-.01em}
+  .brand img{width:26px;height:26px;border-radius:7px}
+  .nav-links{display:flex;gap:22px;margin-left:auto;font-size:14px;color:var(--muted)}
+  .nav-links a:hover{color:var(--text)}
+  .nav-cta{
+    display:inline-flex;align-items:center;gap:8px;margin-left:auto;
+    font-size:13px;font-weight:600;
+    padding:8px 14px;border-radius:999px;
+    background:var(--accent);color:var(--accent-ink);
+    border:1px solid transparent;
+    transition:transform .18s ease,filter .18s ease;
+  }
+  .nav-cta:hover{filter:brightness(1.06);transform:translateY(-1px)}
+  @media (max-width:860px){.nav-links{display:none}}
+
+  /* ---------- shared bits ---------- */
+  section{padding:96px 0;border-bottom:1px solid var(--line)}
+  .eyebrow{
+    font-family:var(--mono);font-size:12px;letter-spacing:.12em;
+    color:var(--muted);
+    display:flex;align-items:center;gap:10px;margin-bottom:22px;
+  }
+  .eyebrow::after{content:"";height:1px;flex:1;background:var(--line)}
+  h2.section-title{font-size:clamp(1.7rem,3.4vw,2.5rem);max-width:22ch}
+  .section-lede{margin-top:14px;color:var(--muted);max-width:56ch;font-size:15.5px}
+  .cta{
+    display:inline-flex;align-items:center;gap:10px;
+    padding:13px 22px;border-radius:12px;
+    background:var(--accent);color:var(--accent-ink);
+    font-weight:640;font-size:15px;
+    border:1px solid transparent;
+    transition:transform .18s ease,filter .18s ease;
+  }
+  .cta:hover{filter:brightness(1.06);transform:translateY(-1px)}
+  .cta.ghost{background:transparent;color:var(--text);border-color:var(--line-strong)}
+  .cta.ghost:hover{border-color:rgba(255,255,255,.3);background:rgba(255,255,255,.04)}
+
+  .key{
+    display:inline-flex;align-items:center;justify-content:center;
+    min-width:30px;padding:4px 9px;
+    font-family:var(--mono);font-size:12.5px;color:var(--text);
+    background:linear-gradient(180deg,#1d222d,#121620);
+    border:1px solid rgba(255,255,255,.14);border-bottom-color:rgba(0,0,0,.6);
+    border-radius:7px;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 2px 0 rgba(0,0,0,.45);
+    white-space:nowrap;
+  }
+  .key.small{font-size:11.5px;min-width:24px;padding:2px 7px}
+  .key-group{display:inline-flex;align-items:center;gap:4px}
+
+  /* grid/flex 子项默认 min-width:auto 会被替换元素的固有宽度撑开，统一放开 */
+  .hero-inner>*,.steps>*,.feature-grid>*,.card.wide>*,.shots>*,.dl-box>*,.keys-grid>*,.privacy>*{min-width:0}
+
+  /* ---------- hero ---------- */
+  .hero{padding:84px 0 88px;border-bottom:1px solid var(--line)}
+  .hero-inner{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:center}
+  .hero .eyebrow{margin-bottom:26px}
+  .hero h1{font-size:clamp(2.5rem,5.4vw,4.1rem);letter-spacing:-.035em}
+  .hero h1 em{font-style:normal;color:var(--accent)}
+  .hero p.lede{margin-top:22px;font-size:17px;color:var(--muted);max-width:36em}
+  .hero-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:34px}
+  .hero-meta{
+    margin-top:26px;display:flex;flex-wrap:wrap;gap:8px 18px;
+    font-family:var(--mono);font-size:12px;color:var(--muted);
+  }
+  .hero-meta span{display:inline-flex;align-items:center;gap:7px}
+  .dot{width:5px;height:5px;border-radius:50%;background:var(--accent)}
+
+  .hero-visual{position:relative}
+
+  /* ---------- 示意动画 ---------- */
+  .demo-stage{
+    --tile:54px;
+    --gap:18px;
+    position:relative;overflow:hidden;
+    aspect-ratio:16/10;min-height:280px;
+    border-radius:22px;
+    border:1px solid var(--line-strong);
+    background:radial-gradient(120% 90% at 18% 0%,#1a202c 0%,#0b0d12 62%),var(--ink);
+    box-shadow:0 30px 80px -34px rgba(0,0,0,.95);
+    display:grid;place-items:center;
+  }
+  .demo-tag{
+    position:absolute;top:12px;left:14px;z-index:3;
+    font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;
+    color:var(--muted);border:1px solid var(--line);
+    padding:3px 8px;border-radius:6px;background:rgba(8,9,12,.5);
+  }
+  .demo-window{
+    position:absolute;left:7%;right:7%;top:12%;bottom:16%;
+    border-radius:12px;overflow:hidden;
+    border:1px solid rgba(255,255,255,.1);
+    background:linear-gradient(180deg,#141822,#0d1016);
+    box-shadow:0 20px 40px -30px #000;
+    animation:windowGlow 8s infinite;
+  }
+  .demo-window-bar{display:flex;align-items:center;gap:6px;padding:9px 11px;border-bottom:1px solid rgba(255,255,255,.06)}
+  .demo-window-bar i{width:8px;height:8px;border-radius:50%;background:#3a4152}
+  .demo-window-bar i:nth-child(1){background:#ff5f57}
+  .demo-window-bar i:nth-child(2){background:#febc2e}
+  .demo-window-bar i:nth-child(3){background:#28c840}
+  .demo-window-title{position:relative;margin-left:8px;height:14px;flex:1;font-size:11px;font-family:var(--mono);color:var(--muted)}
+  .demo-window-title span{position:absolute;left:0;top:0;white-space:nowrap}
+  .demo-window-title .w1{animation:w1 8s infinite}
+  .demo-window-title .w2{animation:w2 8s infinite}
+  .demo-window-lines{padding:16px;display:grid;gap:10px}
+  .demo-window-lines i{height:9px;border-radius:5px;background:rgba(255,255,255,.07);display:block}
+  .demo-window-lines i:nth-child(2){width:74%;background:rgba(255,255,255,.055)}
+  .demo-window-lines i:nth-child(3){width:46%;background:rgba(255,255,255,.04)}
+  .demo-window-lines i:nth-child(4){width:62%;background:rgba(255,122,92,.22)}
+  .demo-panel{
+    position:relative;z-index:2;
+    display:flex;flex-direction:column;gap:8px;
+    padding:14px;border-radius:18px;
+    background:rgba(30,36,48,.86);
+    border:1px solid rgba(255,255,255,.16);
+    box-shadow:0 26px 60px -22px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.12);
+    backdrop-filter:blur(16px) saturate(140%);
+    -webkit-backdrop-filter:blur(16px) saturate(140%);
+    animation:panelCycle 8s infinite;
+  }
+  .demo-row{position:relative;display:flex;gap:var(--gap)}
+  .demo-tile{width:var(--tile);height:var(--tile);border-radius:13px;overflow:hidden;display:block;background:#1a1f2a}
+  .demo-tile img{width:100%;height:100%;object-fit:cover;display:block}
+  .demo-ring{
+    position:absolute;left:-4px;top:-4px;
+    width:calc(var(--tile) + 8px);height:calc(var(--tile) + 8px);border-radius:17px;
+    border:2px solid rgba(255,255,255,.9);
+    box-shadow:0 0 0 2px rgba(255,255,255,.1),0 10px 24px -10px rgba(0,0,0,.9);
+    animation:ringMove 8s infinite;
+  }
+  .demo-names{position:relative;height:14px;font-size:11px;letter-spacing:.02em}
+  .demo-names span{position:absolute;inset:0;text-align:center;color:#e7eaf1;opacity:0}
+  .demo-names span:nth-child(1){animation:name1 8s infinite}
+  .demo-names span:nth-child(2){animation:name2 8s infinite}
+  .demo-names span:nth-child(3){animation:name3 8s infinite}
+  .demo-names span:nth-child(4){animation:name4 8s infinite}
+  .demo-footer{display:flex;align-items:center;gap:14px;margin-top:16px;flex-wrap:wrap}
+  .demo-keys{display:flex;gap:6px;padding:8px 10px;border-radius:11px;background:rgba(15,17,22,.9);border:1px solid var(--line-strong)}
+  .demo-keys .key{animation:keyPress 8s infinite}
+  .demo-status{position:relative;height:16px;flex:1;min-width:150px;font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .demo-status span{position:absolute;left:0;top:0;white-space:nowrap;opacity:0}
+  .demo-status span:nth-child(1){animation:s1 8s infinite}
+  .demo-status span:nth-child(2){animation:s2 8s infinite}
+  .demo-status span:nth-child(3){animation:s3 8s infinite;color:var(--accent)}
+
+  @keyframes panelCycle{
+    0%{opacity:0;transform:translateY(12px) scale(.95)}
+    5%{opacity:1;transform:none}
+    62%{opacity:1;transform:none}
+    70%{opacity:0;transform:translateY(8px) scale(.97)}
+    100%{opacity:0;transform:translateY(12px) scale(.95)}
+  }
+  @keyframes ringMove{
+    0%,21%{transform:translateX(0)}
+    23%,32%{transform:translateX(calc((var(--tile) + var(--gap)) * 1))}
+    34%,43%{transform:translateX(calc((var(--tile) + var(--gap)) * 2))}
+    45%,100%{transform:translateX(calc((var(--tile) + var(--gap)) * 3))}
+  }
+  @keyframes name1{0%,22%{opacity:1}23%,100%{opacity:0}}
+  @keyframes name2{0%,22%{opacity:0}23%,33%{opacity:1}34%,100%{opacity:0}}
+  @keyframes name3{0%,33%{opacity:0}34%,44%{opacity:1}45%,100%{opacity:0}}
+  @keyframes name4{0%,44%{opacity:0}45%,100%{opacity:1}}
+  @keyframes windowGlow{
+    0%,5%{opacity:.6;border-color:rgba(255,255,255,.1)}
+    10%,62%{opacity:.4}
+    70%{opacity:1;border-color:rgba(255,122,92,.5)}
+    84%,100%{opacity:.92;border-color:rgba(255,255,255,.12)}
+  }
+  @keyframes w1{0%,69%{opacity:1}70%,100%{opacity:0}}
+  @keyframes w2{0%,69%{opacity:0}70%,100%{opacity:1}}
+  @keyframes keyPress{
+    0%,2%{transform:none;color:var(--text)}
+    5%,58%{transform:translateY(1px) scale(.96);color:var(--accent);border-color:rgba(255,122,92,.55)}
+    64%,100%{transform:none;color:var(--text)}
+  }
+  @keyframes s1{0%,57%{opacity:1}59%,100%{opacity:0}}
+  @keyframes s2{0%,59%{opacity:0}60%,67%{opacity:1}69%,100%{opacity:0}}
+  @keyframes s3{0%,69%{opacity:0}70%,100%{opacity:1}}
+
+  @media (prefers-reduced-motion:reduce){
+    .demo-panel{animation:none;opacity:1;transform:none}
+    .demo-ring{animation:none;transform:translateX(calc((var(--tile) + var(--gap)) * 2))}
+    .demo-window{animation:none;opacity:.9}
+    .demo-window-title .w1{animation:none;opacity:0}
+    .demo-window-title .w2{animation:none;opacity:1}
+    .demo-names span{animation:none;opacity:0}
+    .demo-names span:nth-child(3){opacity:1}
+    .demo-status span{animation:none;opacity:0}
+    .demo-status span:nth-child(3){opacity:1}
+    .demo-keys .key{animation:none}
+  }
+  @media (max-width:420px){
+    .demo-stage{--tile:40px;--gap:12px;min-height:240px}
+  }
+  @media (max-width:960px){
+    .hero-inner{grid-template-columns:1fr;gap:44px}
+    .hero{padding-top:60px}
+  }
+
+  /* ---------- facts strip ---------- */
+  .facts{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
+  .fact{background:var(--ink);padding:26px 24px}
+  .fact b{display:block;font-family:var(--mono);font-size:19px;letter-spacing:-.01em;margin-bottom:6px}
+  .fact span{font-size:13px;color:var(--muted)}
+  @media (max-width:760px){.facts{grid-template-columns:repeat(2,1fr)}}
+
+  /* ---------- steps ---------- */
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:52px}
+  .step{border-top:1px solid var(--line-strong);padding-top:22px}
+  .step .num{font-family:var(--mono);font-size:12px;color:var(--accent);letter-spacing:.1em}
+  .step h3{font-size:19px;margin:12px 0 10px}
+  .step p{color:var(--muted);font-size:14.5px}
+  .step .keys{margin-top:16px;display:flex;gap:6px;flex-wrap:wrap}
+  @media (max-width:860px){.steps{grid-template-columns:1fr;gap:32px}}
+
+  /* ---------- features ---------- */
+  .feature-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:16px;margin-top:52px}
+  .card{
+    border:1px solid var(--line);border-radius:var(--radius);
+    background:var(--surface);
+    padding:26px;position:relative;overflow:hidden;
+  }
+  .card h3{font-size:17.5px;margin-bottom:10px}
+  .card p{color:var(--muted);font-size:14.5px;max-width:46ch}
+  .card .tag{
+    font-family:var(--mono);font-size:11px;color:var(--muted);
+    letter-spacing:.08em;text-transform:uppercase;margin-bottom:14px;display:block;
+  }
+  .span-3{grid-column:span 3}
+  .span-2{grid-column:span 2}
+  .span-4{grid-column:span 4}
+  .span-6{grid-column:span 6}
+  @media (max-width:900px){
+    .feature-grid{grid-template-columns:1fr}
+    .span-3,.span-2,.span-4,.span-6{grid-column:span 1}
+  }
+  .card.wide{display:grid;grid-template-columns:1fr 1fr;gap:26px;align-items:stretch}
+  .card.wide .shot{
+    border-radius:12px;border:1px solid var(--line);overflow:hidden;
+    background:#0b0d12;min-height:260px;
+  }
+  .card.wide .shot img{width:100%;height:100%;object-fit:cover;object-position:center;filter:saturate(.82)}
+  .card.wide .copy{align-self:center}
+  @media (max-width:760px){
+    .card.wide{grid-template-columns:1fr}
+    .card.wide .shot{min-height:220px}
+  }
+
+  /* letter badges */
+  .badges{display:flex;gap:18px;margin-top:24px;flex-wrap:wrap}
+  .badge{
+    position:relative;width:44px;height:44px;border-radius:13px;
+    background:linear-gradient(180deg,#242b39,#151a24);
+    border:1px solid rgba(255,255,255,.12);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.08);
+    display:grid;place-items:center;
+    font-size:15px;font-weight:600;color:#dfe4ee;
+  }
+  .badge b{
+    position:absolute;right:-8px;bottom:-8px;
+    min-width:19px;height:19px;padding:0 4px;border-radius:6px;
+    background:rgba(0,0,0,.75);color:#fff;
+    font-family:var(--mono);font-size:11px;font-weight:700;
+    display:grid;place-items:center;
+    border:1px solid rgba(255,255,255,.25);
+  }
+  .badge b.sub{background:#000;border-color:rgba(255,255,255,.4)}
+
+  /* search demo */
+  .demo{
+    margin-top:20px;border:1px solid var(--line);border-radius:12px;
+    background:#0b0d12;overflow:hidden;font-family:var(--mono);font-size:13px;
+  }
+  .demo-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.06)}
+  .demo-row:last-child{border-bottom:0}
+  .demo-row .q{color:var(--accent)}
+  .demo-row .r{color:var(--text)}
+  .demo-row .hint{color:var(--muted);font-size:11.5px}
+
+  /* cache diagram */
+  .ladder{display:flex;flex-direction:column;gap:8px;margin-top:20px}
+  .ladder div{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+  .ladder i{
+    width:9px;height:9px;border-radius:3px;background:var(--accent);flex:none;
+  }
+  .ladder div:nth-child(2) i{background:rgba(255,122,92,.6)}
+  .ladder div:nth-child(3) i{background:rgba(255,122,92,.3)}
+  .ladder b{color:var(--text);font-weight:560;font-family:var(--mono);font-size:12px}
+
+  /* chips */
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+  .chip{
+    font-size:12.5px;color:var(--muted);
+    border:1px solid var(--line);border-radius:999px;
+    padding:5px 11px;background:rgba(255,255,255,.02);
+  }
+  .chip.on{color:var(--text);border-color:rgba(255,122,92,.45);background:rgba(255,122,92,.09)}
+
+  /* screens showcase */
+  .shots{display:grid;grid-template-columns:1.15fr .85fr;gap:20px;margin-top:48px;align-items:start}
+  .shots figure{margin:0}
+  .shots .panes{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--surface)}
+  .shots img{width:100%}
+  .shots figcaption{margin-top:12px;font-size:13px;color:var(--muted)}
+  .shots figcaption b{color:var(--text);font-weight:560}
+  @media (max-width:860px){.shots{grid-template-columns:1fr}}
+
+  /* shortcuts */
+  .keys-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:0 48px;margin-top:44px}
+  .keys-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}
+  .keys-row span{font-size:14.5px;color:var(--muted)}
+  .keys-row .key-group{flex:none}
+  @media (max-width:760px){.keys-grid{grid-template-columns:1fr}}
+
+  /* privacy */
+  .privacy{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:44px}
+  .privacy .card{padding:24px}
+  .privacy .card b{display:block;font-family:var(--mono);font-size:12px;color:var(--accent);margin-bottom:10px;letter-spacing:.1em}
+  @media (max-width:860px){.privacy{grid-template-columns:1fr}}
+
+  /* download */
+  .download{border-bottom:0}
+  .dl-box{
+    border:1px solid var(--line-strong);border-radius:22px;
+    background:linear-gradient(180deg,rgba(255,122,92,.07),rgba(20,24,34,.4) 45%,rgba(15,17,22,.9));
+    padding:52px 44px;display:grid;grid-template-columns:1.1fr .9fr;gap:44px;align-items:center;
+  }
+  .dl-box h2{font-size:clamp(1.7rem,3.2vw,2.3rem)}
+  .dl-box p{color:var(--muted);margin-top:14px;max-width:44ch;font-size:15px}
+  .dl-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
+  .dl-list{display:flex;flex-direction:column;gap:12px}
+  .dl-list div{display:flex;gap:10px;font-size:14px;color:var(--muted);align-items:flex-start}
+  .dl-list .tick{color:var(--accent);font-family:var(--mono);flex:none}
+  code{
+    font-family:var(--mono);font-size:12.5px;color:#ffd9cf;
+    background:rgba(255,122,92,.1);border:1px solid rgba(255,122,92,.22);
+    padding:2px 6px;border-radius:6px;white-space:nowrap;
+  }
+  pre{
+    font-family:var(--mono);font-size:12.5px;color:#d6dbe6;
+    background:#0b0d12;border:1px solid var(--line);border-radius:10px;
+    padding:14px 16px;overflow-x:auto;margin:14px 0 0;
+  }
+  @media (max-width:900px){.dl-box{grid-template-columns:1fr;padding:34px 26px}}
+
+  /* faq */
+  details{border-bottom:1px solid var(--line);padding:18px 0}
+  details summary{
+    cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:18px;
+    font-size:16px;font-weight:560;
+  }
+  details summary::-webkit-details-marker{display:none}
+  details summary::after{content:"+";font-family:var(--mono);color:var(--muted);font-size:18px;flex:none}
+  details[open] summary::after{content:"−"}
+  details p{margin-top:12px;color:var(--muted);font-size:14.5px;max-width:62ch}
+
+  /* footer */
+  footer{padding:44px 0 56px}
+  .foot{display:flex;flex-wrap:wrap;gap:18px 32px;align-items:center;justify-content:space-between;font-size:13px;color:var(--muted)}
+  .foot-links{display:flex;gap:20px;flex-wrap:wrap}
+  .foot-links a:hover{color:var(--text)}
+
+  /* reveal (fail open) */
+  .js-reveal [data-reveal]{opacity:0;transform:translateY(14px)}
+  .js-reveal [data-reveal].is-in{opacity:1;transform:none;transition:opacity .6s cubic-bezier(.22,.61,.36,1),transform .6s cubic-bezier(.22,.61,.36,1)}
+  @media (prefers-reduced-motion:reduce){
+    .js-reveal [data-reveal]{opacity:1;transform:none}
+    .cta,.nav-cta{transition:none}
+  }
+</style>
+</head>
+<body>
+<div class="grid-bg" aria-hidden="true"></div>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top">
+      <img src="assets/app-icon.png" alt="">
+      TabCraft
+    </a>
+    <nav class="nav-links" aria-label="页面导航">
+      <a href="#how">工作方式</a>
+      <a href="#features">功能</a>
+      <a href="#keys">快捷键</a>
+      <a href="#privacy">隐私</a>
+      <a href="#faq">常见问题</a>
+    </nav>
+    <a class="nav-cta" href="#download">下载</a>
+  </div>
+</header>
+
+<main id="top">
+
+  <!-- Hero -->
+  <div class="hero">
+    <div class="wrap hero-inner">
+      <div>
+        <div class="eyebrow">macOS 14+ · 免费 · 通用二进制</div>
+        <h1>按窗口切换，<br>而不是<em>按应用</em>。</h1>
+        <p class="lede">
+          系统切换器只带你到应用层面：同一个浏览器开三个窗口，它分不清你想去哪。
+          TabCraft 把这些窗口全部摊开——缩略图、标题、字母直达、拼音搜索，一次按键，松手即到。
+        </p>
+        <div class="hero-actions">
+          <a class="cta" href="#download">下载 TabCraft</a>
+          <a class="cta ghost" href="#keys">查看快捷键</a>
+        </div>
+        <div class="hero-meta">
+          <span><i class="dot"></i>dmg 拖入「应用程序」即装</span>
+          <span><i class="dot"></i>Apple 芯片 / Intel</span>
+          <span><i class="dot"></i>无需账号、无遥测</span>
+        </div>
+      </div>
+
+      <div class="hero-visual">
+        <div class="demo-stage" role="img" aria-label="示意动画：按住 ⌥ Tab 呼出面板，依次在微信、访达、Chrome、Telegram 之间移动选中，松开 ⌥ 后切换到 Chrome">
+          <span class="demo-tag">示意动画</span>
+
+          <div class="demo-window">
+            <div class="demo-window-bar">
+              <i></i><i></i><i></i>
+              <span class="demo-window-title"><span class="w1">微信</span><span class="w2">Chrome</span></span>
+            </div>
+            <div class="demo-window-lines"><i></i><i></i><i></i><i></i></div>
+          </div>
+
+          <div class="demo-panel">
+            <div class="demo-row">
+              <span class="demo-tile"><img src="assets/ic-wechat.png" alt=""></span>
+              <span class="demo-tile"><img src="assets/ic-finder.png" alt=""></span>
+              <span class="demo-tile"><img src="assets/ic-chrome.png" alt=""></span>
+              <span class="demo-tile"><img src="assets/ic-telegram.png" alt=""></span>
+              <span class="demo-ring"></span>
+            </div>
+            <div class="demo-names">
+              <span>微信</span><span>访达</span><span>Chrome</span><span>Telegram</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="demo-footer" aria-hidden="true">
+          <div class="demo-keys"><span class="key">⌥</span><span class="key">Tab</span></div>
+          <div class="demo-status">
+            <span>按住 ⌥ Tab 呼出</span>
+            <span>松开 ⌥ 即切换</span>
+            <span>已切到 Chrome</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- facts -->
+  <div class="facts">
+    <div class="fact"><b>窗口级</b><span>每个窗口独立一项，同应用多窗口也能直达</span></div>
+    <div class="fact"><b>3 级缓存</b><span>内存 → 磁盘 → 图标，最小化也留最后一帧</span></div>
+    <div class="fact"><b>2 套快捷键</b><span>主键与第二键各自设定范围，左右 ⌘ 分开</span></div>
+    <div class="fact"><b>70–150%</b><span>图标、文字、间距统一缩放，适配任何屏幕</span></div>
+  </div>
+
+  <!-- How it works -->
+  <section id="how">
+    <div class="wrap">
+      <div class="eyebrow">01 — 工作方式</div>
+      <h2 class="section-title">三个动作，一次呼吸</h2>
+      <p class="section-lede">没有新窗口、没有等待加载：面板跟手出现，缩略图先出缓存再后台刷新。</p>
+
+      <div class="steps">
+        <div class="step" data-reveal>
+          <div class="num">01</div>
+          <h3>按住呼出</h3>
+          <p>默认 <span class="key small">⌥</span> <span class="key small">Tab</span>，也可以换成任意组合。主快捷键与第二快捷键各自设定范围：全部窗口，或只看指示灯还亮着的窗口。</p>
+          <div class="keys">
+            <span class="key small">⌥Tab</span>
+            <span class="key small">左⌘Tab</span>
+            <span class="key small">右⌘Tab</span>
+          </div>
+        </div>
+        <div class="step" data-reveal>
+          <div class="num">02</div>
+          <h3>一眼定位</h3>
+          <p>鼠标悬停即选中，方向键与 Tab 也能走。不想找？按应用名的首字母直达，或直接输入关键词——拼音首字母、全拼、中文都能命中。</p>
+          <div class="keys">
+            <span class="key small">↑</span><span class="key small">↓</span>
+            <span class="key small">Tab</span>
+            <span class="key small">wx</span>
+          </div>
+        </div>
+        <div class="step" data-reveal>
+          <div class="num">03</div>
+          <h3>松手切换</h3>
+          <p>松开修饰键就跳过去，选中项已经被前置并聚焦。顺手想清场？<span class="key small">⌘</span><span class="key small">⌫</span> 直接关掉它。</p>
+          <div class="keys">
+            <span class="key small">松开 ⌥</span>
+            <span class="key small">↩</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section id="features">
+    <div class="wrap">
+      <div class="eyebrow">02 — 功能</div>
+      <h2 class="section-title">为“窗口很多”的人做的</h2>
+      <p class="section-lede">每一处都是日常切窗口时真的会卡住的地方。</p>
+
+      <div class="feature-grid">
+
+        <article class="card span-4 wide" data-reveal>
+          <div class="copy">
+            <span class="tag">VISIBLE WINDOWS</span>
+            <h3>每个窗口都是独立目标</h3>
+            <p>三个文档、两个终端、一个预览稿——它们都是单独的条目，带标题与缩略图。也可以切回「按应用」模式，让一个应用只占一项。</p>
+          </div>
+          <div class="shot">
+            <img src="assets/vertical.png" alt="TabCraft 纵向列表：访达、微信、Chrome、Telegram 四个条目，底部显示窗口计数" width="800" height="610" loading="lazy">
+          </div>
+        </article>
+
+        <article class="card span-2" data-reveal>
+          <span class="tag">QUICK KEY</span>
+          <h3>字母直达</h3>
+          <p>每个应用按名称首字母给一个角标（中文按拼音）。同一个字母有多个候选时角标变成 1…9，按数字直接进；只有一个候选时按下就走。</p>
+          <div class="badges" aria-hidden="true">
+            <span class="badge"><b>F</b>访</span>
+            <span class="badge"><b>W</b>微</span>
+            <span class="badge"><b>T</b>Tele</span>
+            <span class="badge"><b class="sub">1</b>微</span>
+            <span class="badge"><b class="sub">2</b>微</span>
+          </div>
+        </article>
+
+        <article class="card span-3" data-reveal>
+          <span class="tag">PINYIN SEARCH</span>
+          <h3>搜索能听懂拼音</h3>
+          <p>标题与应用名之外，还会匹配拼音首字母与全拼。中文应用不必切输入法。</p>
+          <div class="demo" aria-hidden="true">
+            <div class="demo-row"><span class="q">wx</span><span class="r">微信</span></div>
+            <div class="demo-row"><span class="q">weixin</span><span class="r">微信</span></div>
+            <div class="demo-row"><span class="q">xtsz</span><span class="r">系统设置</span></div>
+          </div>
+        </article>
+
+        <article class="card span-3" data-reveal>
+          <span class="tag">LAST FRAME</span>
+          <h3>最后一帧不会丢</h3>
+          <p>缩略图走三级缓存：内存 LRU、运行期磁盘、应用图标兜底。最小化或关掉又重开的窗口，仍显示上一次的画面。</p>
+          <div class="ladder" aria-hidden="true">
+            <div><i></i><b>内存</b>毫秒级命中，呼出首帧就有图</div>
+            <div><i></i><b>磁盘</b>后台解码补齐，重开后仍可复用</div>
+            <div><i></i><b>图标</b>实在没有画面时退回应用图标</div>
+          </div>
+        </article>
+
+        <article class="card span-2" data-reveal>
+          <span class="tag">FILTERS</span>
+          <h3>只留你想看到的</h3>
+          <p>忽略指定应用，规则可从运行中的应用列表添加，也能从访达挑还没启动的 App。</p>
+          <div class="chips" aria-hidden="true">
+            <span class="chip on">隐藏最小化</span>
+            <span class="chip on">隐藏已隐藏应用</span>
+            <span class="chip">其它 Space</span>
+            <span class="chip on">不显示当前窗口</span>
+          </div>
+        </article>
+
+        <article class="card span-2" data-reveal>
+          <span class="tag">AUTOMATION</span>
+          <h3>面板内直接动手</h3>
+          <p>不用切过去再操作：选中即关窗、最小化、隐藏整个应用。</p>
+          <div class="chips" aria-hidden="true">
+            <span class="chip"><span class="key small">⌃⌘W</span> 关窗</span>
+            <span class="chip"><span class="key small">⌃⌘M</span> 最小化</span>
+            <span class="chip"><span class="key small">⌃⌘H</span> 隐藏应用</span>
+          </div>
+        </article>
+
+        <article class="card span-2" data-reveal>
+          <span class="tag">MULTI-DISPLAY</span>
+          <h3>跟着你的屏幕走</h3>
+          <p>可选跟随鼠标、跟随鼠标并记住该屏位置、固定主屏幕或回到上次位置。面板本身可以拖，跨屏也能记住。</p>
+        </article>
+
+        <article class="card span-3" data-reveal>
+          <span class="tag">APPEARANCE</span>
+          <h3>液态玻璃，但不只好看</h3>
+          <p>macOS 26 使用系统玻璃效果，14–15 自动回退毛玻璃；圆角、色调、焦点样式与整体缩放都可调，横向纵向各有一套比例。</p>
+          <div class="chips" aria-hidden="true">
+            <span class="chip">无 / 海蓝 / 薄紫 / 石墨</span>
+            <span class="chip">浅色 / 深色焦点</span>
+            <span class="chip">70–150%</span>
+          </div>
+        </article>
+
+        <article class="card span-3" data-reveal>
+          <span class="tag">SYSTEM</span>
+          <h3>该有的基础设施都有</h3>
+          <p>开机自启动、应用内检查更新并自动替换安装、菜单栏与 Dock 双入口、运行时长与占用信息。前台指示灯一眼看出哪些窗口还在桌面上。</p>
+          <div class="chips" aria-hidden="true">
+            <span class="chip">自动更新</span>
+            <span class="chip">开机自启</span>
+            <span class="chip">前台指示灯</span>
+            <span class="chip">运行信息</span>
+          </div>
+        </article>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- Shortcuts -->
+  <section id="keys">
+    <div class="wrap">
+      <div class="eyebrow">03 — 快捷键</div>
+      <h2 class="section-title">默认键位，都可改</h2>
+      <p class="section-lede">面板打开期间，所有按键都由 TabCraft 接管，不会漏给系统触发别的命令。</p>
+
+      <div class="keys-grid">
+        <div class="keys-row"><span>呼出面板（全部窗口）</span><span class="key-group"><span class="key">⌥</span><span class="key">Tab</span></span></div>
+        <div class="keys-row"><span>呼出面板（仅指示灯亮的窗口）</span><span class="key-group"><span class="key">右⌘</span><span class="key">Tab</span></span></div>
+        <div class="keys-row"><span>反向切换</span><span class="key-group"><span class="key">⌥</span><span class="key">`</span></span></div>
+        <div class="keys-row"><span>移动选择</span><span class="key-group"><span class="key">↑</span><span class="key">↓</span><span class="key">←</span><span class="key">→</span><span class="key">Tab</span></span></div>
+        <div class="keys-row"><span>进入选中窗口</span><span class="key-group"><span class="key">↩</span><span>或松开修饰键</span></span></div>
+        <div class="keys-row"><span>关闭选中窗口</span><span class="key-group"><span class="key">⌃</span><span class="key">⌘</span><span class="key">W</span></span></div>
+        <div class="keys-row"><span>最小化选中窗口</span><span class="key-group"><span class="key">⌃</span><span class="key">⌘</span><span class="key">M</span></span></div>
+        <div class="keys-row"><span>隐藏所属应用</span><span class="key-group"><span class="key">⌃</span><span class="key">⌘</span><span class="key">H</span></span></div>
+        <div class="keys-row"><span>快速关闭（可关闭此项）</span><span class="key-group"><span class="key">⌘</span><span class="key">⌫</span></span></div>
+        <div class="keys-row"><span>取消 / 收起面板</span><span class="key-group"><span class="key">⎋</span></span></div>
+        <div class="keys-row"><span>打开偏好设置</span><span class="key-group"><span class="key">⌘</span><span class="key">,</span></span></div>
+        <div class="keys-row"><span>双 ⌘ 钉住面板（可选）</span><span class="key-group"><span class="key">左⌘</span><span class="key">右⌘</span></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screens -->
+  <section>
+    <div class="wrap">
+      <div class="eyebrow">04 — 外观</div>
+      <h2 class="section-title">两种排布，同一套手感</h2>
+      <p class="section-lede">横向适合快速扫视，纵向适合看清标题；缩略图与仅图标可随时切换。</p>
+
+      <div class="shots">
+        <figure data-reveal>
+          <div class="panes"><img src="assets/horizontal.png" alt="横向图标条，选中项带圆角高亮与应用名" width="920" height="340" loading="lazy"></div>
+          <figcaption><b>横向图标条</b> — 图标条按数量自适应宽度，选中项带圆角环与名称，右侧还有前台指示点。</figcaption>
+        </figure>
+        <figure data-reveal>
+          <div class="panes"><img src="assets/vertical.png" alt="纵向列表，每行显示应用图标、标题与应用名" width="800" height="610" loading="lazy"></div>
+          <figcaption><b>纵向列表</b> — 每行给出应用图标、窗口标题与应用名，最小化与隐藏状态直接标注。</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- Privacy -->
+  <section id="privacy">
+    <div class="wrap">
+      <div class="eyebrow">05 — 隐私</div>
+      <h2 class="section-title">截图不出这台机器</h2>
+      <p class="section-lede">窗口缩略图天然敏感，所以它只做本地缓存，而且活不过一次退出。</p>
+
+      <div class="privacy">
+        <div class="card" data-reveal>
+          <b>本地</b>
+          <p>缩略图只在内存与本地临时目录里流转，没有任何上传接口。</p>
+        </div>
+        <div class="card" data-reveal>
+          <b>退出即清</b>
+          <p>彻底退出 TabCraft 时删除全部缓存文件；异常退出后下次启动也会先清空。</p>
+        </div>
+        <div class="card" data-reveal>
+          <b>无账号</b>
+          <p>不需要登录，不收集使用行为，也不内置统计 SDK。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Download -->
+  <section id="download" class="download">
+    <div class="wrap">
+      <div class="dl-box">
+        <div>
+          <div class="eyebrow" style="margin-bottom:18px">06 — 下载</div>
+          <h2>装上，然后忘记它存在</h2>
+          <p>从 GitHub Releases 下载对应芯片的 dmg，挂载后把 TabCraft 拖进「应用程序」，首次启动按提示授予辅助功能与屏幕录制权限即可。</p>
+          <div class="dl-actions">
+            <a class="cta" href="https://github.com/gy2207/TabCraft/releases/latest">前往下载</a>
+            <a class="cta ghost" href="https://github.com/gy2207/TabCraft">查看源码</a>
+          </div>
+        </div>
+        <div class="dl-list">
+          <div><span class="tick">·</span><span>系统要求：macOS 14.0 及以上</span></div>
+          <div><span class="tick">·</span><span>Apple 芯片与 Intel 分别提供 arm64 / x86_64 安装包</span></div>
+          <div><span class="tick">·</span><span>仅图标模式不需要屏幕录制权限</span></div>
+          <div><span class="tick">·</span><span>可选接管系统 <span class="key small">⌘Tab</span>，开启后需重启 Dock 生效</span></div>
+          <div><span class="tick">·</span><span>使用 ad-hoc 签名、未公证；首次打开若被拦截，可在「系统设置 → 隐私与安全性」选择「仍要打开」，或执行：</span></div>
+          <pre><code>xattr -dr com.apple.quarantine /Applications/TabCraft.app</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section id="faq">
+    <div class="wrap">
+      <div class="eyebrow">07 — 常见问题</div>
+      <h2 class="section-title">你可能想先问清楚</h2>
+
+      <div style="margin-top:34px">
+        <details>
+          <summary>它会替换系统自带的 ⌘Tab 吗？</summary>
+          <p>默认不会，两者可以并存。你可以在设置里选择接管系统 ⌘Tab，由 TabCraft 完全处理；该选项需要重启 Dock 或重新登录后生效。</p>
+        </details>
+        <details>
+          <summary>需要授予哪些权限？为什么？</summary>
+          <p>辅助功能用于读取窗口标题、激活与移动目标窗口；屏幕录制用于抓取窗口缩略图。如果只用「仅图标」模式，可以不授予屏幕录制权限。</p>
+        </details>
+        <details>
+          <summary>窗口最小化或关闭重开后，还有预览图吗？</summary>
+          <p>有。缩略图按「应用标识 + 窗口标题」做稳定索引，缓存里保留最后一帧；窗口重新打开后会先显示这一帧，再在后台更新为最新画面。</p>
+        </details>
+        <details>
+          <summary>Intel 的 Mac 能用吗？</summary>
+          <p>可以，每个版本都同时提供 arm64 与 x86_64 两个安装包。</p>
+        </details>
+        <details>
+          <summary>为什么首次打开会提示“无法验证开发者”？</summary>
+          <p>项目使用 ad-hoc 签名，未购买 Apple 公证。走「系统设置 → 隐私与安全性 → 仍要打开」即可，或者用上面的 <code>xattr</code> 命令移除隔离标记。</p>
+        </details>
+        <details>
+          <summary>会收集我的数据吗？</summary>
+          <p>不会。没有账号体系、没有统计上报，缩略图只在本机缓存并在退出时清空。</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div style="display:flex;align-items:center;gap:10px">
+      <img src="assets/app-icon.png" alt="" width="20" height="20" style="border-radius:6px">
+      <span>TabCraft · 版本 1.5.8</span>
+    </div>
+    <div class="foot-links">
+      <a href="https://github.com/gy2207/TabCraft">GitHub</a>
+      <a href="https://github.com/gy2207/TabCraft/releases">下载</a>
+      <a href="https://github.com/gy2207/TabCraft/issues">反馈</a>
+      <a href="https://github.com/gy2207">作者</a>
+    </div>
+    <span style="font-family:var(--mono);font-size:11.5px">Made for macOS</span>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var targets = document.querySelectorAll('[data-reveal]');
+    if (!('IntersectionObserver' in window) || prefersReduced || !targets.length) return;
+    document.documentElement.classList.add('js-reveal');
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-in');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.15, rootMargin: '0px 0px -8% 0px' });
+    targets.forEach(function (el) { io.observe(el); });
+  })();
+</script>
+</body>
+</html>

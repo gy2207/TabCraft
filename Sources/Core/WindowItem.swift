@@ -24,8 +24,8 @@ struct WindowItem: Identifiable {
     }
 
     /// 仍留在桌面上的窗口：没有被 ⌘M 最小化，所属应用也没有被 ⌘H 隐藏。
-    /// 应用级条目没有窗口，不参与前台指示灯。
+    /// 应用级条目没有窗口，不参与前台指示灯；状态不可判定的窗口也不点亮，避免把最小化的窗口标成没最小化。
     var isOpenOnDesktop: Bool {
-        !isAppOnly && !isMinimized && !(app?.isHidden ?? false)
+        !isAppOnly && !isStateUnverified && !isMinimized && !(app?.isHidden ?? false)
     }
 }
