@@ -18,7 +18,10 @@ extension SettingsView {
                         .labelsHidden()
                 }
                 CardDivider()
-                SettingRow(title: "显示其它 Space 的窗口") {
+                SettingRow(
+                    title: "显示其它 Space 的窗口",
+                    info: "只对普通窗口生效：其它桌面或全屏空间里的窗口会列进列表。最小化窗口、已隐藏应用的窗口由上面两项单独控制；微信、剪映这类读不到窗口信息的应用，在任何桌面上都只显示一条应用名条目。"
+                ) {
                     Toggle("", isOn: $store.settings.showOtherSpaces)
                         .toggleStyle(.switch)
                         .labelsHidden()
