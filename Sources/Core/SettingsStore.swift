@@ -149,21 +149,6 @@ enum FilterRuleKind: String, Codable, CaseIterable, Identifiable {    case appNa
 
     var id: String { rawValue }
 
-    var title: String {
-        switch self {
-        case .appName: return "应用名称"
-        case .bundleID: return "Bundle ID"
-        case .windowTitle: return "窗口标题"
-        }
-    }
-
-    var placeholder: String {
-        switch self {
-        case .appName: return "应用名称，如 Finder"
-        case .bundleID: return "Bundle ID，如 com.apple.finder"
-        case .windowTitle: return "标题关键词"
-        }
-    }
 }
 
 struct FilterRule: Codable, Identifiable, Equatable {
@@ -223,11 +208,6 @@ struct AppSettings: Codable {
     var inputMode: InputMode = .search
     /// 字母直达时，只有一个候选的字母按下即切换，不再进入收窄列表。
     var quickKeyDirectSwitch: Bool = true
-    var panelWidth: Double = 460
-    var panelHeight: Double = 600
-    var thumbnailWidth: Double = 190
-    var rowHeight: Double = 96
-    var autoHeight: Bool = true
     var showMinimized: Bool = true
     var showHiddenApps: Bool = true
     var showOtherSpaces: Bool = true
@@ -283,11 +263,6 @@ struct AppSettings: Codable {
         grouping = try container.decodeIfPresent(GroupingMode.self, forKey: .grouping) ?? fallback.grouping
         inputMode = try container.decodeIfPresent(InputMode.self, forKey: .inputMode) ?? .search
         quickKeyDirectSwitch = try container.decodeIfPresent(Bool.self, forKey: .quickKeyDirectSwitch) ?? fallback.quickKeyDirectSwitch
-        panelWidth = try container.decodeIfPresent(Double.self, forKey: .panelWidth) ?? fallback.panelWidth
-        panelHeight = try container.decodeIfPresent(Double.self, forKey: .panelHeight) ?? fallback.panelHeight
-        thumbnailWidth = try container.decodeIfPresent(Double.self, forKey: .thumbnailWidth) ?? fallback.thumbnailWidth
-        rowHeight = try container.decodeIfPresent(Double.self, forKey: .rowHeight) ?? fallback.rowHeight
-        autoHeight = try container.decodeIfPresent(Bool.self, forKey: .autoHeight) ?? fallback.autoHeight
         showMinimized = try container.decodeIfPresent(Bool.self, forKey: .showMinimized) ?? fallback.showMinimized
         showHiddenApps = try container.decodeIfPresent(Bool.self, forKey: .showHiddenApps) ?? fallback.showHiddenApps
         showOtherSpaces = try container.decodeIfPresent(Bool.self, forKey: .showOtherSpaces) ?? fallback.showOtherSpaces
@@ -307,8 +282,11 @@ final class SettingsStore {
     private static let storageKey = "WindowSwitcher.AppSettings.v1"
 
     var settings: AppSettings {
-        didSet { persist() }
+        didSet { settingsDidChange() }
     }
+
+    /// 待写入的持久化任务：滑块这类连续修改会不断重置，只把最后一次落盘。
+    @ObservationIgnored private var persistTask: Task<Void, Never>?
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: Self.storageKey),
@@ -319,9 +297,27 @@ final class SettingsStore {
         }
     }
 
+    /// 界面要立刻看到变化，所以广播同步发出；编码与写盘延迟合并。
+    private func settingsDidChange() {
+        NotificationCenter.default.post(name: .appSettingsDidChange, object: nil)
+        persistTask?.cancel()
+        persistTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            self.persist()
+        }
+    }
+
+    /// 退出前把还没落盘的修改立刻写完，避免防抖窗口内退出导致设置丢失。
+    func flushPendingPersist() {
+        guard persistTask != nil else { return }
+        persistTask?.cancel()
+        persistTask = nil
+        persist()
+    }
+
     private func persist() {
         guard let data = try? JSONEncoder().encode(settings) else { return }
         UserDefaults.standard.set(data, forKey: Self.storageKey)
-        NotificationCenter.default.post(name: .appSettingsDidChange, object: nil)
     }
 }

@@ -57,14 +57,20 @@ final class ThumbnailStore {
     func save(_ image: NSImage, windowID: CGWindowID, stableKey: String) {
         memoryCache.setObject(image, forKey: "w\(windowID)" as NSString, cost: Self.bytes(of: image))
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-        // 同一张图只编码一次，两份索引写同样的字节；编码放后台，避免逐张卡住主线程刷新面板。
+        // 同一张图只编码一次，两份索引写同样的字节；编码与落盘都放后台，
+        // 主线程只负责内存缓存，避免逐张写入卡住 60fps 的面板刷新。
+        let directory = self.directory
+        let tokens = ["w\(windowID)", "k\(stableKey)"]
         Task { [weak self] in
             let data = await Task.detached(priority: .utility) {
                 ThumbnailStore.jpegData(cgImage: cgImage)
             }.value
-            guard let data, let self else { return }
-            self.write(data, token: "w\(windowID)")
-            self.write(data, token: "k\(stableKey)")
+            guard let data else { return }
+            let written = await Task.detached(priority: .utility) {
+                ThumbnailStore.writeFiles(data, tokens: tokens, directory: directory)
+            }.value
+            guard let self, !written.isEmpty else { return }
+            self.noteWrites(written, bytes: data.count)
         }
     }
 
@@ -101,12 +107,23 @@ final class ThumbnailStore {
         return representation.representation(using: .jpeg, properties: [.compressionFactor: 0.7])
     }
 
-    private func write(_ data: Data, token: String) {
-        let url = fileURL(for: token)
-        guard (try? data.write(to: url, options: .atomic)) != nil else { return }
+    /// 后台线程的落盘：两份索引写同一份字节，返回实际写入的文件名。
+    private nonisolated static func writeFiles(_ data: Data, tokens: [String], directory: URL) -> [String] {
+        var written: [String] = []
+        for token in tokens {
+            let url = directory.appendingPathComponent("\(hash(token)).jpg")
+            guard (try? data.write(to: url, options: .atomic)) != nil else { continue }
+            written.append(url.lastPathComponent)
+        }
+        return written
+    }
 
-        diskTotalBytes += data.count - (diskBytesByFile[url.lastPathComponent] ?? 0)
-        diskBytesByFile[url.lastPathComponent] = data.count
+    /// 写入成功后只在主线程更新占用统计，落盘本身已在后台完成。
+    private func noteWrites(_ names: [String], bytes: Int) {
+        for name in names {
+            diskTotalBytes += bytes - (diskBytesByFile[name] ?? 0)
+            diskBytesByFile[name] = bytes
+        }
         writesSincePrune += 1
         if writesSincePrune >= 8 {
             pruneDisk()
@@ -116,7 +133,24 @@ final class ThumbnailStore {
     private func pruneDisk() {
         writesSincePrune = 0
         guard diskTotalBytes > diskLimit else { return }
-        let urls = (try? fileManager.contentsOfDirectory(
+        let directory = self.directory
+        let limit = diskLimit
+        let snapshot = diskTotalBytes
+        Task { [weak self] in
+            let removed = await Task.detached(priority: .utility) {
+                Self.pruneFiles(directory: directory, totalBytes: snapshot, limit: limit)
+            }.value
+            guard let self else { return }
+            for (name, size) in removed {
+                self.diskBytesByFile[name] = nil
+                self.diskTotalBytes -= size
+            }
+        }
+    }
+
+    /// 后台线程按修改时间淘汰旧文件，返回被删除的文件名与大小。
+    private nonisolated static func pruneFiles(directory: URL, totalBytes: Int, limit: Int) -> [(String, Int)] {
+        let urls = (try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey]
         )) ?? []
@@ -128,16 +162,15 @@ final class ThumbnailStore {
         }
         .sorted { $0.1 < $1.1 }
 
+        var remaining = totalBytes
+        var removed: [(String, Int)] = []
         for (url, _, size) in sorted {
-            if diskTotalBytes <= diskLimit { break }
-            try? fileManager.removeItem(at: url)
-            diskTotalBytes -= size
-            diskBytesByFile[url.lastPathComponent] = nil
+            if remaining <= limit { break }
+            try? FileManager.default.removeItem(at: url)
+            remaining -= size
+            removed.append((url.lastPathComponent, size))
         }
-    }
-
-    private func fileURL(for token: String) -> URL {
-        directory.appendingPathComponent("\(Self.hash(token)).jpg")
+        return removed
     }
 
     /// FNV-1a：把 token 变成稳定的文件名，避免标题里的特殊字符直接进路径。

@@ -77,15 +77,13 @@ final class AppCompatibilityTests: XCTestCase {
         XCTAssertTrue(
             AppCompatibility.keepsUntitledWindow(
                 hasAXRecord: true,
-                subrole: "AXDialog",
-                windowLayer: 0
+                subrole: "AXDialog"
             )
         )
         XCTAssertTrue(
             AppCompatibility.keepsUntitledWindow(
                 hasAXRecord: true,
-                subrole: "AXStandardWindow",
-                windowLayer: 0
+                subrole: "AXStandardWindow"
             )
         )
 
@@ -93,8 +91,7 @@ final class AppCompatibilityTests: XCTestCase {
         XCTAssertFalse(
             AppCompatibility.keepsUntitledWindow(
                 hasAXRecord: false,
-                subrole: nil,
-                windowLayer: 0
+                subrole: nil
             )
         )
 
@@ -102,15 +99,7 @@ final class AppCompatibilityTests: XCTestCase {
         XCTAssertFalse(
             AppCompatibility.keepsUntitledWindow(
                 hasAXRecord: true,
-                subrole: "AXUnknown",
-                windowLayer: 0
-            )
-        )
-        XCTAssertFalse(
-            AppCompatibility.keepsUntitledWindow(
-                hasAXRecord: true,
-                subrole: "AXDialog",
-                windowLayer: 3
+                subrole: "AXUnknown"
             )
         )
     }

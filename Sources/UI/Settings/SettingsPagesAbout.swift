@@ -253,7 +253,7 @@ extension SettingsView {
         updateStatus = .downloading(release)
         do {
             let zipURL = try await UpdateChecker.download(release)
-            try UpdateChecker.installDownloadedUpdate(zipURL: zipURL)
+            try await UpdateChecker.installDownloadedUpdate(zipURL: zipURL)
             updateStatus = .installing
             try? await Task.sleep(nanoseconds: 400_000_000)
             NSApp.terminate(nil)

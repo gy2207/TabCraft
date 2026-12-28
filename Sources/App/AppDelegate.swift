@@ -10,8 +10,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activityToken: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // 运行信息从启动开始计时（采样只在设置窗口可见时进行）。
-        RuntimeStats.shared.prime()
         // 常驻后台的辅助工具会被 App Nap 降频，空闲一段时间后第一次唤起明显变慢。
         activityToken = ProcessInfo.processInfo.beginActivity(
             options: .userInitiated,
@@ -72,6 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let settingsObserver {
             NotificationCenter.default.removeObserver(settingsObserver)
         }
+        // 防抖窗口内可能还有没落盘的设置，退出前补写一次。
+        SettingsStore.shared.flushPendingPersist()
         // 彻底退出时清掉运行期生成的预览图，磁盘上不留任何窗口画面。
         ThumbnailStore.shared.clearDisk()
     }
@@ -96,14 +96,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// 系统的「关于」面板会缓存首次显示时的图标，图标样式在设置里改过之后仍显示旧图。
+    /// 这里每次打开都显式传入当前样式绘制的大图标，切换图标后再打开就能看到变化。
+    @objc private func showAboutPanel() {
+        let icon = MenuBarIcon.appIcon(style: SettingsStore.shared.settings.appIconStyle)
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationIcon: icon])
+    }
+
     /// 无主菜单时，偏好设置窗口打开后 ⌘Q、⌘W、⌘H 都不会响应。
     private func configureMainMenu() {
         let appMenu = NSMenu()
-        appMenu.addItem(
-            withTitle: "关于 TabCraft",
-            action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+        let aboutItem = NSMenuItem(
+            title: "关于 TabCraft",
+            action: #selector(showAboutPanel),
             keyEquivalent: ""
         )
+        aboutItem.target = self
+        appMenu.addItem(aboutItem)
         appMenu.addItem(.separator())
         appMenu.addItem(
             withTitle: "隐藏 TabCraft",
@@ -161,8 +170,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let screenRecordingGranted = CGPreflightScreenCaptureAccess()
         guard !accessibilityGranted || !screenRecordingGranted else { return }
 
-        SettingsStore.shared.settings.hasShownPermissionAlert = true
-
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             NSApp.activate()
 
@@ -175,12 +182,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             let response = alert.runModal()
             if response == .alertFirstButtonReturn {
+                SettingsStore.shared.settings.hasShownPermissionAlert = true
                 _ = AXBridge.isTrusted(prompt: true)
                 self.openPrivacyPane("Privacy_Accessibility")
             } else if response == .alertSecondButtonReturn {
+                SettingsStore.shared.settings.hasShownPermissionAlert = true
                 _ = CGRequestScreenCaptureAccess()
                 self.openPrivacyPane("Privacy_ScreenCapture")
             }
+            // 选「稍后」不记账：下次启动权限仍缺失时继续提示，避免用户被一次误点永久静音。
         }
     }
 

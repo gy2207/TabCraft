@@ -45,6 +45,9 @@ final class WindowEnumerator {
         return cachedItems
     }
 
+    /// 合成窗口号的最高位标记：真实窗口号不会出现这一位。
+    private nonisolated static let syntheticIDFlag: CGWindowID = 0x8000_0000
+
     /// 该窗口号是否仍存在于 WindowServer（包括最小化与其它 Space 的窗口）。
     /// 查询失败时按存在处理，避免因系统瞬时异常拦截正常切换。
     nonisolated static func containsWindow(id: CGWindowID) -> Bool {
@@ -55,19 +58,28 @@ final class WindowEnumerator {
         return list.contains { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == id }
     }
 
-    func enumerate() async -> EnumerationResult {        let settings = SettingsStore.shared.settings
+    /// 本程序自己无标题的窗口（切换器面板）：需要排除，设置窗口有标题所以仍会列出。
+    private func isOwnUntitledWindow(pid: pid_t, title: String) -> Bool {
+        pid == getpid() && title.isEmpty
+    }
+
+    func enumerate() async -> EnumerationResult {
+        let settings = SettingsStore.shared.settings
         let usableApplications = regularApplications()
-        let applicationByPID = Dictionary(uniqueKeysWithValues: usableApplications.map { ($0.processIdentifier, $0) })
+        let applicationByPID = Dictionary(
+            usableApplications.map { ($0.processIdentifier, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
 
         // CGWindowList 是本地 WindowServer 查询，不需要 ScreenCaptureKit 冷启动，列表可以立即出来。
         var surfaces: [CGWindowInfo] = []
         for window in cgWindows() {
             guard let application = applicationByPID[window.pid] else { continue }
-            if window.pid == getpid(), window.title.isEmpty { continue }
+            if isOwnUntitledWindow(pid: window.pid, title: window.title) { continue }
             guard !excludedBundleIDs.contains(application.bundleIdentifier ?? "") else { continue }
             surfaces.append(window)
         }
-        let surfacesByID = Dictionary(uniqueKeysWithValues: surfaces.map { ($0.id, $0) })
+        let surfacesByID = Dictionary(surfaces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let surfacesAvailable = !surfaces.isEmpty
 
         // 辅助功能查询放到后台并发执行，避免阻塞主线程；只查有真实窗口的应用。
@@ -147,8 +159,7 @@ final class WindowEnumerator {
             if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                !AppCompatibility.keepsUntitledWindow(
                    hasAXRecord: record != nil,
-                   subrole: record?.subrole,
-                   windowLayer: 0
+                   subrole: record?.subrole
                ) {
                 continue
             }
@@ -199,7 +210,7 @@ final class WindowEnumerator {
                 let title = record.title.trimmingCharacters(in: .whitespacesAndNewlines)
                 if title.isEmpty && record.subrole != "AXStandardWindow" { continue }
                 // 本程序只列出设置窗口，排除无标题的切换器面板。
-                if pid == getpid() && title.isEmpty { continue }
+                if isOwnUntitledWindow(pid: pid, title: title) { continue }
 
                 // 保持原有行为：AX 补充的未知/系统弹窗/浮动窗口始终不显示。
                 if let subrole = record.subrole,
@@ -211,7 +222,7 @@ final class WindowEnumerator {
                 let key = fingerprint(pid: pid, title: title, frame: frame)
                 if representedFingerprints.contains(key) { continue }
 
-                let windowID = record.windowID ?? syntheticWindowID(pid: pid)
+                let windowID = record.windowID ?? syntheticWindowID(pid: pid, sequence: index)
                 let item = WindowItem(
                     id: "\(pid)-\(windowID)-ax",
                     windowID: windowID,
@@ -260,7 +271,7 @@ final class WindowEnumerator {
             itemsByPID[pid] = [
                 WindowItem(
                     id: "app-\(pid)",
-                    windowID: syntheticWindowID(pid: pid),
+                    windowID: syntheticWindowID(pid: pid, sequence: 0),
                     pid: pid,
                     title: "",
                     appName: application.localizedName ?? "未知应用",
@@ -442,9 +453,17 @@ final class WindowEnumerator {
         "\(pid)|\(title)|\(Int(frame.origin.x.rounded()))|\(Int(frame.origin.y.rounded()))|\(Int(frame.width.rounded()))|\(Int(frame.height.rounded()))"
     }
 
-    private func syntheticWindowID(pid: pid_t) -> CGWindowID {
-        // 仅用于 SwiftUI 身份与缩略图缓存键，不会用于截图。
-        CGWindowID(UInt32(truncatingIfNeeded: pid) &* 1000 &+ CGWindowID.random(in: 1...999))
+    private func syntheticWindowID(pid: pid_t, sequence: Int) -> CGWindowID {
+        // AX 拿不到真实窗口号时用的占位值：高位打标记便于识别，
+        // pid 与序号保证同一窗口每次枚举都得到同一个值（否则 SwiftUI 身份与缩略图缓存键会一直变）。
+        Self.syntheticIDFlag
+            | ((UInt32(truncatingIfNeeded: pid) & 0xFFFF) << 12)
+            | (UInt32(truncatingIfNeeded: sequence) & 0xFFF)
+    }
+
+    /// 合成窗口号：WindowServer 里查不到，不能拿它去校验窗口是否仍然存在。
+    nonisolated static func isSynthetic(windowID: CGWindowID) -> Bool {
+        windowID & syntheticIDFlag != 0
     }
 
     private func matches(_ rule: FilterRule, item: WindowItem) -> Bool {

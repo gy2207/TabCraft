@@ -113,14 +113,17 @@ enum WindowActions {
         }
 
         let dockApp = AXUIElementCreateApplication(dock.processIdentifier)
+        // Dock 无响应时不要把切换卡住：用与窗口查询一致的短超时。
+        AXUIElementSetMessagingTimeout(dockApp, 0.5)
         let targetPath = app.bundleURL?.standardizedFileURL.path
         let targetName = app.localizedName
 
         var queue = AXBridge.elements(dockApp, kAXChildrenAttribute as CFString)
-        var visited = 0
-        while !queue.isEmpty, visited < 2000 {
-            visited += 1
-            let element = queue.removeFirst()
+        var next = 0
+        // 按下标推进而不是不断 removeFirst：Dock 的 AX 树节点很多，移除会反复搬移数组。
+        while next < queue.count, next < 2000 {
+            let element = queue[next]
+            next += 1
 
             if AXBridge.string(element, kAXSubroleAttribute as CFString) == "AXApplicationDockItem" {
                 let title = AXBridge.string(element, kAXTitleAttribute as CFString)
@@ -149,9 +152,13 @@ enum WindowActions {
 
     /// 隐藏整个应用（等同 ⌘H），失败返回 false。
     @discardableResult
-    static func hide(_ item: WindowItem) -> Bool {
+    static func hide(_ item: WindowItem) async -> Bool {
         guard let app = item.app, !app.isTerminated else { return false }
-        return app.hide()
+        if app.hide() { return true }
+        // Electron 等应用对 hide() 返回 false，但请求其实已经生效，
+        // 等一拍再读 isHidden 兜底确认，避免把成功的操作报成失败。
+        try? await Task.sleep(for: .milliseconds(150))
+        return app.isHidden
     }
 
     /// 关闭成功返回 true；拿不到窗口或关闭按钮时返回 false，调用方据此保留条目并提示。

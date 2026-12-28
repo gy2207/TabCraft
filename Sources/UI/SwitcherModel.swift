@@ -27,7 +27,6 @@ final class SwitcherModel {
     var onActivate: ((Int) -> Void)?
     var onMinimize: ((Int) -> Void)?
     var onClose: ((Int) -> Void)?
-    var onCancel: (() -> Void)?
     /// 纵向排列下拖动面板：进行中与结束。
     var onPanelDrag: (() -> Void)?
     var onPanelDragEnd: (() -> Void)?
@@ -86,10 +85,6 @@ final class SwitcherModel {
     func close(_ index: Int) {
         guard items.indices.contains(index) else { return }
         onClose?(index)
-    }
-
-    func cancel() {
-        onCancel?()
     }
 
     func removeItem(at index: Int) {

@@ -38,9 +38,19 @@ enum AXBridge {
         attribute(element, name) as? Bool
     }
 
-    static func element(_ element: AXUIElement, _ name: CFString) -> AXUIElement? {
-        guard let value = attribute(element, name) else { return nil }
+    /// 属性值按 CF 类型校验后再取，避免属性类型不符时强转把整个切换器打崩。
+    private static func typedElement(_ value: CFTypeRef?) -> AXUIElement? {
+        guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         return (value as! AXUIElement)
+    }
+
+    private static func typedValue(_ value: CFTypeRef?) -> AXValue? {
+        guard let value, CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        return (value as! AXValue)
+    }
+
+    static func element(_ element: AXUIElement, _ name: CFString) -> AXUIElement? {
+        typedElement(attribute(element, name))
     }
 
     static func elements(_ element: AXUIElement, _ name: CFString) -> [AXUIElement] {
@@ -48,14 +58,14 @@ enum AXBridge {
     }
 
     static func frame(of element: AXUIElement) -> CGRect? {
-        guard let positionValue = attribute(element, kAXPositionAttribute as CFString),
-              let sizeValue = attribute(element, kAXSizeAttribute as CFString) else { return nil }
+        guard let position = typedValue(attribute(element, kAXPositionAttribute as CFString)),
+              let size = typedValue(attribute(element, kAXSizeAttribute as CFString)) else { return nil }
 
         var point = CGPoint.zero
-        var size = CGSize.zero
-        guard AXValueGetValue(positionValue as! AXValue, .cgPoint, &point),
-              AXValueGetValue(sizeValue as! AXValue, .cgSize, &size) else { return nil }
-        return CGRect(origin: point, size: size)
+        var sizeValue = CGSize.zero
+        guard AXValueGetValue(position, .cgPoint, &point),
+              AXValueGetValue(size, .cgSize, &sizeValue) else { return nil }
+        return CGRect(origin: point, size: sizeValue)
     }
 
     /// 同时返回查询是否成功：成功但没有窗口，说明该应用当前确实没有窗口。

@@ -62,9 +62,6 @@ final class RuntimeStats {
         sample()
     }
 
-    /// 让统计随 App 启动就初始化，运行时长从启动算起。
-    func prime() {}
-
     private func sample() {
         uptime = Date().timeIntervalSince(startedAt)
         memoryBytes = Self.residentMemory()

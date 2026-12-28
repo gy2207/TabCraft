@@ -103,13 +103,4 @@ struct HotkeyCombo: Codable, Equatable {
         keyCode == 48 && modifierFlags.intersection([.command, .option, .control, .shift]) == .command
     }
 
-    /// 「按住修饰键连按」语义所依赖的主修饰键。
-    var holdModifier: NSEvent.ModifierFlags {
-        let flags = modifierFlags
-        if flags.contains(.option) { return .option }
-        if flags.contains(.command) { return .command }
-        if flags.contains(.control) { return .control }
-        if flags.contains(.shift) { return .shift }
-        return []
-    }
 }

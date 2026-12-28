@@ -219,7 +219,7 @@ enum UpdateChecker {
     }
 
     /// 解压下载包，并启动一个等待当前进程退出后替换应用、再重新打开的辅助脚本。
-    static func installDownloadedUpdate(zipURL: URL) throws {
+    static func installDownloadedUpdate(zipURL: URL) async throws {
         let target = Bundle.main.bundleURL
         guard target.pathExtension == "app" else { throw CheckError.installFailed }
 
@@ -232,12 +232,15 @@ enum UpdateChecker {
             .appendingPathComponent("TabCraftUpdate-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
 
-        let unzip = Process()
-        unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        unzip.arguments = ["-x", "-k", zipURL.path, extractDir.path]
-        try unzip.run()
-        unzip.waitUntilExit()
-        guard unzip.terminationStatus == 0 else { throw CheckError.installFailed }
+        // 解压整个 .app 可能持续数秒，放到后台线程，避免主线程卡住导致界面无响应。
+        try await Task.detached(priority: .userInitiated) {
+            let unzip = Process()
+            unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            unzip.arguments = ["-x", "-k", zipURL.path, extractDir.path]
+            try unzip.run()
+            unzip.waitUntilExit()
+            guard unzip.terminationStatus == 0 else { throw CheckError.installFailed }
+        }.value
 
         let newApp = extractDir.appendingPathComponent(target.lastPathComponent)
         guard FileManager.default.fileExists(atPath: newApp.path) else { throw CheckError.installFailed }

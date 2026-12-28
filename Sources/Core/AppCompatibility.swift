@@ -55,8 +55,8 @@ enum AppCompatibility {
 
     /// 无标题窗口是否值得展示：必须有 AX 记录、位于普通层，且是标准窗口或对话框。
     /// 用于过滤工具面板 / 浮层，同时保留像 muda 这类没有标题的正常窗口。
-    static func keepsUntitledWindow(hasAXRecord: Bool, subrole: String?, windowLayer: Int) -> Bool {
-        guard hasAXRecord, windowLayer == 0 else { return false }
+    static func keepsUntitledWindow(hasAXRecord: Bool, subrole: String?) -> Bool {
+        guard hasAXRecord else { return false }
         return subrole == "AXStandardWindow" || subrole == "AXDialog"
     }
 

@@ -12,7 +12,6 @@ final class SwitcherController {
     private let thumbnailStore = ThumbnailStore.shared
 
     private var hostingView: NSHostingView<SwitcherView>!
-    private var currentWindows: [CGWindowID: SCWindow] = [:]
     private var refreshTask: Task<Void, Never>?
     private var statusClearTask: Task<Void, Never>?
     private var thumbnailTask: Task<Void, Never>?
@@ -23,7 +22,6 @@ final class SwitcherController {
     private var settingsWindow: NSWindow?
     private var settingsCloseObserver: NSObjectProtocol?
     private var resignObserver: NSObjectProtocol?
-    private var changedActivationPolicy = false
     private var pendingInitialBackward = false
     /// 本次会话的列表范围：主快捷键「全部」、第二快捷键「仅指示灯亮的」。
     private var currentScope: ListScope = .all
@@ -51,7 +49,6 @@ final class SwitcherController {
         model.onActivate = { [weak self] index in self?.commit(at: index) }
         model.onMinimize = { [weak self] index in self?.minimize(at: index) }
         model.onClose = { [weak self] index in self?.closeWindow(at: index) }
-        model.onCancel = { [weak self] in self?.cancel() }
         model.onPanelDrag = { [weak self] in self?.dragPanel() }
         model.onPanelDragEnd = { [weak self] in self?.endPanelDrag() }
 
@@ -67,11 +64,7 @@ final class SwitcherController {
         }
 
         // 启动后预热一次，让第一次唤起也能命中缓存。
-        warmupTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(1200))
-            guard let self, !Task.isCancelled, !self.panel.isVisible else { return }
-            _ = await self.enumerator.enumerate()
-        }
+        warmCacheSoon()
     }
 
     // MARK: - 显示与隐藏
@@ -107,12 +100,7 @@ final class SwitcherController {
             model.isLoading = false
             model.showsLoadingSpinner = false
             model.selectedIndex = pendingInitialBackward ? max(cachedItems.count - 1, 0) : initialSelection(cachedItems.count)
-            for item in cachedItems {
-                // 首帧只查内存缓存，磁盘兜底交给后台任务，避免呼出时主线程卡在解码上。
-                if let image = thumbnailStore.memoryImage(windowID: item.windowID) {
-                    model.thumbnails[item.id] = image
-                }
-            }
+            fillMemoryThumbnails(for: cachedItems)
             loadingIndicatorTask?.cancel()
             loadingIndicatorTask = nil
         } else {
@@ -224,6 +212,7 @@ final class SwitcherController {
     }
 
     func hidePanel() {
+
         // 只有本次真的拖动过才写位置记忆，避免其它模式开关面板就把已记住的位置覆盖成居中。
         if didDragPanel {
             rememberPanelCenter()
@@ -243,7 +232,6 @@ final class SwitcherController {
         refreshTask = nil
         thumbnailTask = nil
         loadingIndicatorTask = nil
-        currentWindows = [:]
         quickKeyFilterLetter = nil
         model.items = []
         model.thumbnails = [:]
@@ -361,7 +349,6 @@ final class SwitcherController {
 
         // 菜单栏 App 默认是 accessory，无法可靠抢到焦点；打开设置时临时切到 regular。
         if NSApp.activationPolicy() == .accessory {
-            changedActivationPolicy = true
             NSApp.setActivationPolicy(.regular)
         }
 
@@ -375,7 +362,6 @@ final class SwitcherController {
     }
 
     private func restoreAccessoryPolicy() {
-        changedActivationPolicy = false
         // 关闭设置后按 Dock 是否显示恢复激活策略。
         if SettingsStore.shared.settings.showInDock {
             NSApp.setActivationPolicy(.regular)
@@ -405,7 +391,6 @@ final class SwitcherController {
         }
         loadingIndicatorTask?.cancel()
         loadingIndicatorTask = nil
-        currentWindows = [:]
         allItems = items
         let visibleItems = filteredItems(from: items)
         model.items = visibleItems
@@ -452,11 +437,16 @@ final class SwitcherController {
     /// 字母直达按下字母后收窄到的字母；nil 表示没有处于字母筛选状态。
     private var quickKeyFilterLetter: String?
 
+    /// 按应用名首字母筛候选；不同应用可以共用同一字母，之后再走 1…9 的二级候选。
+    private func items(withInitial letter: String, in items: [WindowItem]) -> [WindowItem] {
+        items.filter { QuickKeyAssigner.initialLetter(of: $0.appName).map(String.init) == letter }
+    }
+
     /// 当前应显示的条目：先按关键词筛选，再按字母直达选中的字母筛选。
     private func filteredItems(from items: [WindowItem]) -> [WindowItem] {
         let searched = WindowSearch.filter(items, query: model.query)
         guard let letter = quickKeyFilterLetter else { return searched }
-        return searched.filter { QuickKeyAssigner.initialLetter(of: $0.appName).map(String.init) == letter }
+        return self.items(withInitial: letter, in: searched)
     }
 
     /// 分配字母用的条目池：只按关键词筛选，不受字母筛选影响，保证收窄后角标字母不变。
@@ -511,9 +501,7 @@ final class SwitcherController {
     /// 该字母只有一个候选时不必再走这一步，直接切换过去。
     private func previewQuickKey(_ letter: String) {
         guard model.settings.inputMode == .quickKey else { return }
-        let candidates = quickKeyPoolItems.filter {
-            QuickKeyAssigner.initialLetter(of: $0.appName).map(String.init) == letter
-        }
+        let candidates = items(withInitial: letter, in: quickKeyPoolItems)
         guard !candidates.isEmpty else { return }
 
         // 唯一候选即直达：省掉二级筛选，也不需要再按一次 Return。
@@ -602,14 +590,8 @@ final class SwitcherController {
         let width = min(max(displayed, 160), 480)
 
         // 内存缓存立即填上：最小化、刚关掉又重开的窗口也能显示最后一帧。
-        var pending: [WindowItem] = []
-        for item in items {
-            if let cached = thumbnailStore.memoryImage(windowID: item.windowID) {
-                model.thumbnails[item.id] = cached
-            } else {
-                pending.append(item)
-            }
-        }
+        // 首帧只查内存，磁盘兜底交给后台任务，避免呼出时主线程卡在解码上。
+        let pending = fillMemoryThumbnails(for: items)
 
         let targets = items.filter { !$0.isAppOnly }
         guard !targets.isEmpty else { return }
@@ -633,7 +615,6 @@ final class SwitcherController {
                 return
             }
             guard !Task.isCancelled else { return }
-            self.currentWindows = windows
 
             for start in stride(from: 0, to: targets.count, by: 4) {
                 if Task.isCancelled { return }
@@ -658,6 +639,20 @@ final class SwitcherController {
                 }
             }
         }
+    }
+
+    /// 用内存里的缩略图回填面板，返回还没命中的条目（交给后台从磁盘与截图补）。
+    @discardableResult
+    private func fillMemoryThumbnails(for items: [WindowItem]) -> [WindowItem] {
+        var pending: [WindowItem] = []
+        for item in items {
+            if let cached = thumbnailStore.memoryImage(windowID: item.windowID) {
+                model.thumbnails[item.id] = cached
+            } else {
+                pending.append(item)
+            }
+        }
+        return pending
     }
 
     private func stableThumbnailKey(for item: WindowItem) -> String {
@@ -713,6 +708,9 @@ final class SwitcherController {
         }
         guard let window = item.app else { return false }
         guard !window.isTerminated else { return false }
+        // 合成窗口号来自 AX、WindowServer 里查不到，进程还活着就按存在处理，
+        // 否则没有真实窗口号的窗口点一下只会提示「该窗口已关闭」。
+        if WindowEnumerator.isSynthetic(windowID: item.windowID) { return true }
         return WindowEnumerator.containsWindow(id: item.windowID)
     }
 
@@ -752,18 +750,22 @@ final class SwitcherController {
     private func hideApplication(at index: Int) {
         guard model.items.indices.contains(index) else { return }
         let item = model.items[index]
-        guard WindowActions.hide(item) else {
-            showStatus("无法隐藏该应用")
-            return
+        Task { [weak self] in
+            guard let self else { return }
+            guard await WindowActions.hide(item) else {
+                self.showStatus("无法隐藏该应用")
+                return
+            }
+            guard self.panel.isVisible else { return }
+            self.showStatus("已隐藏 \(item.appName)")
+            self.allItems.removeAll { $0.pid == item.pid }
+            let items = self.filteredItems(from: self.allItems)
+            self.model.items = items
+            self.model.selectedIndex = min(self.model.selectedIndex, max(items.count - 1, 0))
+            self.assignQuickKeys()
+            self.positionPanel(rows: items.count, settings: self.model.settings)
+            self.scheduleReconcile()
         }
-        showStatus("已隐藏 \(item.appName)")
-        allItems.removeAll { $0.pid == item.pid }
-        let items = filteredItems(from: allItems)
-        model.items = items
-        model.selectedIndex = min(model.selectedIndex, max(items.count - 1, 0))
-        assignQuickKeys()
-        positionPanel(rows: items.count, settings: model.settings)
-        scheduleReconcile()
     }
 
     /// 关闭 / 最小化后短暂延迟再对账，让列表与真实窗口保持一致
@@ -824,24 +826,23 @@ final class SwitcherController {
             let layout = DisplayMetrics(percent: settings.displayScalePercent).thumbnailGrid(
                 count: rows,
                 maxWidth: visible.width * 0.8,
-                maxHeight: visible.height - 60
+                maxHeight: visible.height - DisplayMetrics.screenMargin
             )
             width = layout.width
             height = layout.height
         } else {
             // 纵向：高度随条目数量自适应，行高不足时在视图内等比缩小，不滚动。
             let metrics = DisplayMetrics(percent: settings.displayScalePercent)
-            let chrome: CGFloat = 50
             let baseRowHeight = settings.displayStyle == .icon
                 ? metrics.iconRowHeight
                 : metrics.thumbnailRowHeight
-            let desired = chrome + CGFloat(max(rows, 1)) * baseRowHeight
+            let desired = DisplayMetrics.footerChrome + CGFloat(max(rows, 1)) * baseRowHeight
             width = metrics.verticalPanelWidth
             height = desired
         }
 
-        width = min(width, visible.width - 60)
-        height = min(height, visible.height - 60)
+        width = min(width, visible.width - DisplayMetrics.screenMargin)
+        height = min(height, visible.height - DisplayMetrics.screenMargin)
 
         // 出现位置：跟随鼠标所在屏幕、固定主屏幕，或回到上次拖动的位置。
         var target = screen
@@ -880,7 +881,6 @@ final class SwitcherController {
         } else {
             centerY = area.midY
         }
-        panel.isMovableByWindowBackground = false
 
         let frame = NSRect(
             x: centerX - width / 2,

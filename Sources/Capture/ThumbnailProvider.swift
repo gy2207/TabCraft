@@ -33,17 +33,25 @@ final class ThumbnailProvider {
     /// 最小化窗口也可能截到画面，所以不再依赖「是否最小化」来跳过。
     func capture(windowID: CGWindowID, window: SCWindow?, targetWidth: CGFloat) async -> NSImage? {
         if let window, let image = await captureWithScreenCaptureKit(window: window, targetWidth: targetWidth) {
-            if let nsImage = Self.makeImage(from: image, targetWidth: targetWidth), !isBlank(image) {
+            if let nsImage = await Self.thumbnail(from: image, targetWidth: targetWidth) {
                 return nsImage
             }
         }
         if let legacy = Self.legacyCreateImage,
            let image = legacy(.null, .optionIncludingWindow, windowID, [.boundsIgnoreFraming]),
-           !isBlank(image),
-           let nsImage = Self.makeImage(from: image, targetWidth: targetWidth) {
+           let nsImage = await Self.thumbnail(from: image, targetWidth: targetWidth) {
             return nsImage
         }
         return nil
+    }
+
+    /// 空白帧判定要把整图缩绘到 16×16 画布，放到后台线程做，主线程只接收最终图片。
+    private static func thumbnail(from image: CGImage, targetWidth: CGFloat) async -> NSImage? {
+        let blank = await Task.detached(priority: .userInitiated) {
+            Self.isBlank(image)
+        }.value
+        guard !blank else { return nil }
+        return makeImage(from: image, targetWidth: targetWidth)
     }
 
     private func captureWithScreenCaptureKit(window: SCWindow, targetWidth: CGFloat) async -> CGImage? {
@@ -75,7 +83,7 @@ final class ThumbnailProvider {
     }
 
     /// 全透明帧（最小化窗口常见的空画面）没有信息量，交给上一张缓存。
-    private func isBlank(_ image: CGImage) -> Bool {
+    private nonisolated static func isBlank(_ image: CGImage) -> Bool {
         let size = 16
         var pixels = [UInt8](repeating: 0, count: size * size * 4)
         guard let context = pixels.withUnsafeMutableBytes({ buffer in

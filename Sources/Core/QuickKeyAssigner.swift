@@ -30,10 +30,8 @@ enum QuickKeyAssigner {
                 return Character(character.lowercased())
             }
             guard character.isLetter else { continue }
-            let latin = String(character)
-                .applyingTransform(.toLatin, reverse: false)?
-                .applyingTransform(.stripDiacritics, reverse: false)
-            if let first = latin?.first, first.isASCII, first.isLetter {
+            // 汉字等非 ASCII 字母统一走 Pinyin 的拉丁化，避免两套转换规则。
+            if let first = Pinyin.latin(String(character)).first, first.isASCII, first.isLetter {
                 return Character(first.lowercased())
             }
         }

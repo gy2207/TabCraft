@@ -78,10 +78,10 @@ struct DisplayMetrics {
     /// 网格的边距与间距，视图与控制器共用同一份数值，避免面板尺寸和实际排布对不上。
     static let gridSpacing: CGFloat = 8
     static let gridHorizontalPadding: CGFloat = 24
-
-    var cardHeight: CGFloat {
-        cardHeight(forWidth: cardWidth)
-    }
+    /// 底部栏（分隔线 + 操作提示）的高度：纵向算面板高度、横向反推可用高度都用它。
+    static let footerChrome: CGFloat = 50
+    /// 面板与屏幕可见边缘之间预留的间距。
+    static let screenMargin: CGFloat = 60
 
     /// 横向缩略图卡片按实际宽度等比缩放，用于条目多时收纳进一个面板。
     func cardHeight(forWidth width: CGFloat) -> CGFloat {
@@ -96,7 +96,7 @@ struct DisplayMetrics {
         maxHeight: CGFloat,
         spacing: CGFloat = DisplayMetrics.gridSpacing,
         horizontalPadding: CGFloat = DisplayMetrics.gridHorizontalPadding,
-        verticalChrome: CGFloat = 50
+        verticalChrome: CGFloat = DisplayMetrics.footerChrome
     ) -> ThumbnailGridLayout {
         let count = max(count, 1)
         let minCardWidth: CGFloat = 90
@@ -143,10 +143,6 @@ struct DisplayMetrics {
                 maxHeight
             )
         )
-    }
-
-    var horizontalPanelHeight: CGFloat {
-        cardHeight + 40
     }
 
     // 纵向面板宽度
@@ -359,7 +355,7 @@ struct SwitcherView: View {
             let layout = DisplayMetrics(percent: settings.displayScalePercent).thumbnailGrid(
                 count: model.items.count,
                 maxWidth: geometry.size.width,
-                maxHeight: geometry.size.height + 50
+                maxHeight: geometry.size.height + DisplayMetrics.footerChrome
             )
             let indexed = Array(model.items.enumerated())
             let rows = stride(from: 0, to: max(indexed.count, 1), by: layout.columns).map { start in

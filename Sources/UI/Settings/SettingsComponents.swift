@@ -143,45 +143,18 @@ struct SettingRow<Content: View>: View {
 
 /// 控件需要整行宽度时使用（快捷键录制器等）。
 struct FieldRow<Content: View>: View {
-    var title: String?
-    var info: String?
     let content: Content
 
-    init(
-        title: String? = nil,
-        info: String? = nil,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.title = title
-        self.info = info
+    init(@ViewBuilder content: () -> Content) {
         self.content = content()
     }
 
     var body: some View {
-        Group {
-            if let title {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 5) {
-                        Text(title)
-                            .font(.system(size: 13))
-                        if let info {
-                            InfoBadge(text: info)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    content
-                }
-            } else {
-                HStack(spacing: 8) {
-                    content
-                    if let info {
-                        InfoBadge(text: info)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+        HStack(spacing: 8) {
+            content
+            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }
