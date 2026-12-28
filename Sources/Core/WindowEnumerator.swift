@@ -113,9 +113,12 @@ final class WindowEnumerator {
             guard let application = applicationByPID[window.pid] else { continue }
 
             // AX 明确返回没有窗口时，WindowServer 里残留的离屏条目是 ⌘W 关闭后的幽灵窗口，直接丢弃。
-            // 被 ⌘H 隐藏的应用本身就会返回空窗口列表，不能据此误删它的窗口。
+            // 但 AX 不透明应用（剪映、微信等）本来就永远返回空窗口，它们停在其它桌面的窗口不是幽灵：
+            // 只有 AX 可信应用的离屏窗口、或者连标题都没有的离屏窗口，才按幽灵处理。
             if !window.isOnScreen, !application.isHidden, !suspectAXUnavailable,
-               axResult.emptyPIDs.contains(window.pid) {
+               axResult.emptyPIDs.contains(window.pid),
+               capabilitiesByPID[window.pid] == .accessibility
+                   || window.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 continue
             }
 
