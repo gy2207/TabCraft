@@ -1,0 +1,272 @@
+/* TabCraft 英文文案
+   键 = 代码里的中文原文（含标点与 ⌘ ⌃ ⌥ ⎋ 等符号），值 = 英文译文。 */
+
+/* ---------- 通用 ---------- */
+"好" = "OK";
+"关闭" = "Close";
+"移除" = "Remove";
+"重置" = "Reset";
+"恢复居中" = "Recenter";
+"添加" = "Add";
+"继续" = "Resume";
+"暂停" = "Pause";
+"退出" = "Quit";
+"未知应用" = "Unknown App";
+"运行中" = "Running";
+"已暂停" = "Paused";
+"未运行" = "Not running";
+"5s 均" = "5s avg";
+"进程 CPU 占用：最近 5 秒的平均值，单核满载为 100%" = "Process CPU usage: 5-second average, where 100% is one core fully loaded";
+
+/* ---------- 侧边栏标签 ---------- */
+"外观" = "Appearance";
+"排列与尺寸" = "Layout";
+"快捷键" = "Shortcuts";
+"行为" = "Behavior";
+"过滤规则" = "Filters";
+"权限" = "Permissions";
+"关于" = "About";
+
+/* ---------- 分组标题 ---------- */
+"玻璃" = "Glass";
+"外观细节" = "Details";
+"预览" = "Preview";
+"排列" = "Arrangement";
+"缩放" = "Scale";
+"位置" = "Position";
+"窗口列表" = "Window List";
+"输入" = "Input";
+"快捷操作" = "Quick Actions";
+"启动" = "Launch";
+"高级" = "Advanced";
+"主快捷键" = "Main Shortcut";
+"第二快捷键" = "Secondary Shortcut";
+"反向切换" = "Reverse Cycling";
+"系统权限" = "System Permissions";
+"忽略的应用" = "Ignored Apps";
+"更新" = "Update";
+"作者" = "Author";
+"语言" = "Language";
+
+/* ---------- 设置项标题 ---------- */
+"玻璃类型" = "Glass Type";
+"Clear 变体" = "Clear Variant";
+"色调" = "Tint";
+"焦点样式" = "Focus Style";
+"显示前台指示灯" = "Show Frontmost Dot";
+"圆角" = "Corner Radius";
+"App 图标" = "App Icon";
+"菜单栏图标" = "Menu Bar Icon";
+"排列方向" = "Orientation";
+"显示内容" = "Content";
+"切换单位" = "Switch By";
+"显示大小" = "Display Size";
+"出现位置" = "Position On";
+"重置位置" = "Reset Position";
+"显示最小化窗口" = "Show Minimized Windows";
+"显示已隐藏的应用窗口" = "Hidden App Windows";
+"显示其它 Space 的窗口" = "Other Space Windows";
+"不显示当前窗口" = "Hide Current Window";
+"排序方式" = "Sort Order";
+"呼出后输入" = "Input After Summoning";
+"唯一候选直接切换" = "Direct Switch";
+"⌘⌫ 快速关闭" = "⌘⌫ Quick Close";
+"面板内窗口操作" = "Window Actions";
+"双 ⌘ 保持面板" = "Hold with Both ⌘";
+"面板打开时放行的快捷键" = "Pass-through Shortcuts";
+"还没有额外放行的快捷键" = "No pass-through shortcuts yet";
+"呼出范围" = "Scope";
+"启用" = "Enable";
+"反向切换键" = "Reverse Key";
+"辅助功能" = "Accessibility";
+"屏幕录制" = "Screen Recording";
+"去授权" = "Grant";
+"刷新权限状态" = "Refresh Status";
+"在访达中显示 App" = "Show App in Finder";
+"已授权" = "Granted";
+"未授权" = "Not Granted";
+"还没有忽略任何应用" = "No ignored apps yet";
+"添加应用…" = "Add App…";
+"从访达选择应用…" = "Choose App from Finder…";
+"没有正在运行的应用" = "No running apps";
+"界面语言" = "Interface Language";
+"选择要忽略的应用" = "Choose Apps to Ignore";
+
+/* ---------- 下拉选项 ---------- */
+"液态玻璃" = "Liquid Glass";
+"毛玻璃" = "Frosted Glass";
+"青白" = "Plain";
+"海蓝" = "Ocean Blue";
+"薄紫" = "Soft Purple";
+"石墨" = "Graphite";
+"最近使用" = "Recently Used";
+"按应用名称" = "App Name";
+"搜索" = "Search";
+"字母直达" = "Quick Keys";
+"跟随鼠标" = "Follow Mouse";
+"屏幕记忆" = "Remember Screen";
+"主屏幕" = "Main Screen";
+"上次位置" = "Last Position";
+"纵向" = "Vertical";
+"横向" = "Horizontal";
+"缩略图" = "Thumbnails";
+"仅图标" = "Icons Only";
+"按窗口" = "Per Window";
+"按应用" = "Per App";
+"浅色" = "Light";
+"深色" = "Dark";
+"跟随系统" = "System";
+"经典线稿" = "Classic Outline";
+"箭头穿过 ⌘" = "Arrow Through ⌘";
+"⌘ + 角标" = "⌘ + Badge";
+"全部窗口" = "All Windows";
+"仅指示灯亮的窗口" = "Lit Windows Only";
+"左右都触发" = "Left or Right";
+"仅左 ⌘" = "Left ⌘ Only";
+"仅右 ⌘" = "Right ⌘ Only";
+
+/* ---------- 外观页说明 ---------- */
+"液态玻璃需要 macOS 26 或更高版本，其它系统自动使用毛玻璃。" = "Liquid Glass needs macOS 26 or later; older versions fall back to Frosted Glass.";
+"液态玻璃的透明版本，背景越单调差异越明显。" = "A clearer take on Liquid Glass. The plainer the backdrop, the bigger the difference.";
+"选中窗口的描边风格：浅色更轻，深色更醒目；「跟随系统」会按系统当前是浅色还是深色外观自动选用前两种。" = "Outline style for the selected window: Light is subtle, Dark stands out. System picks whichever matches your current appearance.";
+"在未被 ⌘M 最小化、也未被 ⌘H 隐藏的窗口上显示一个小圆点，类似 Dock 的运行指示灯。" = "Shows a small dot on windows that aren't minimized with ⌘M or hidden with ⌘H, much like the Dock's running indicator.";
+"面板与窗口卡片的圆角半径。" = "Corner radius for the panel and window cards.";
+"Dock 与关于页显示的图标，运行时可切换，Finder 里的 .app 文件图标不受影响。" = "Icon used in the Dock and on the About page. Switchable while running; the .app file icon in Finder stays the same.";
+"菜单栏显示的小图标，18pt 模板图，跟随系统深浅色。" = "Small 18pt template icon in the menu bar. Adapts to light and dark appearance.";
+"这里只呈现圆角、色调与描边；玻璃实际的透明度取决于面板背后的桌面内容。" = "This only shows corner radius, tint and outline. Real glass transparency depends on what's behind the panel.";
+
+/* ---------- 排列与尺寸页 ---------- */
+"「仅图标」只显示应用图标与窗口标题，不加载缩略图，速度更快。" = "Icons Only shows app icons and window titles without loading thumbnails, so it's faster.";
+"「按应用」每个应用只出现一次，激活它最前面的窗口。" = "Per App lists each app once and activates its frontmost window.";
+"横向和纵向都按窗口数量自动适配；百分比同时影响图标、文字与面板尺寸。" = "Both orientations adapt to the window count automatically. The percentage scales icons, text and panel size.";
+"「跟随鼠标」总在指针所在屏幕居中；「屏幕记忆」同样跟随指针，但沿用这块屏上次拖动后的位置；「主屏幕」固定在主屏；「上次位置」回到上次拖到的屏幕与位置。" = "Follow Mouse centers on the pointer's screen. Remember Screen does the same but reuses that screen's last dragged position. Main Screen always uses the main display. Last Position returns to the screen and spot you last dragged to.";
+"清掉拖动记忆，面板回到目标屏幕中央。" = "Clears the saved position so the panel returns to the center of the target screen.";
+"圆角 %lld pt · %@" = "Radius %lld pt · %@";
+"预览效果" = "Preview";
+
+/* ---------- 行为页 ---------- */
+"只对普通窗口生效：其它桌面或全屏空间里的窗口会列进列表。最小化窗口、已隐藏应用的窗口由上面两项单独控制；微信、剪映这类读不到窗口信息的应用，在任何桌面上都只显示一条应用名条目。" = "Applies to regular windows: windows on other desktops or full-screen Spaces are included. Minimized and hidden-app windows are controlled by the two options above. Apps whose windows can't be read (WeChat, CapCut and the like) appear as a single app entry on any desktop.";
+"列表里排除呼出面板前正在使用的那个窗口；如果它是唯一的窗口，仍然会显示，避免面板空着。" = "Leaves out the window that was active before the panel opened. If it's the only window it still shows, so the panel isn't empty.";
+"「搜索」输入关键词即时筛选窗口；「字母直达」按应用名首字母（中文按拼音首字母）筛选候选：只有一个候选时按下字母直接切换（可在下方关闭），多个候选时角标变成 1…9，再按数字即可进入；「关闭」则只响应方向键、Tab、Return 等导航键。" = "Search filters windows as you type. Quick Keys narrows by the app's first letter (pinyin for Chinese): a single match switches right away (can be turned off below), while multiple matches get 1…9 badges you press to open one. Close keeps only the arrow keys, Tab, Return and other navigation keys.";
+"开启后，某个字母只对应一个窗口时按下字母立即切换过去，不再多停一步；关闭后所有字母都先收窄列表，松开 ⌘ 或按 Return 才进入，避免按错字母就切走。" = "When on, a letter matching a single window switches straight away. When off, every letter narrows the list first and you release ⌘ or press Return to commit, so a typo won't switch you away.";
+"面板打开时按住 ⌘ 再按 ⌫，关闭当前选中的窗口；选中的是无窗口应用时直接退出该应用。在字母直达 / 搜索筛选状态下，⌘⌫ 先当作退格用，不会误关窗口。" = "With the panel open, hold ⌘ and press ⌫ to close the selected window, or quit the app when the selection is an app without windows. While filtering with Quick Keys or search, ⌘⌫ acts as Backspace so nothing closes by accident.";
+"面板打开时对选中项生效：⌃⌘W 关闭窗口、⌃⌘M 最小化、⌃⌘H 隐藏所属应用。用 ⌃⌘ 而不是 ⌘ 是为了不和字母直达 / 搜索输入的首字母抢键；关掉后这组快捷键不再响应，面板底部也不再显示对应提示。" = "While the panel is open: ⌃⌘W closes the window, ⌃⌘M minimizes it, ⌃⌘H hides its app. ⌃⌘ is used instead of ⌘ so first-letter input isn't taken over. When off, the shortcuts stop responding and their hints leave the panel footer.";
+"左右 ⌘ 同时按下后，松开按键不再收起面板，可以脱手再用鼠标或键盘选择；Esc 取消、Return 或点击条目仍然立即生效。" = "Once both ⌘ keys are down, releasing them no longer dismisses the panel, so you can pick with the mouse or keyboard. Esc cancels; Return or a click still commits.";
+"面板打开时会拦截系统按键。这里加进来的组合会放行给系统，用来配合第三方截图工具的自定义快捷键。系统自带的截图键（⌘⇧3/4/5/6）和单独按下的 F1–F12 已经自动放行，不需要重复添加。" = "The panel intercepts keystrokes while open. Combinations added here pass through to the system, which is handy for third-party screenshot tools. The built-in ⌘⇧3/4/5/6 shortcuts and bare F1–F12 already pass through.";
+"两个位置可以同时开启；都关闭时仍可通过快捷键使用。" = "Both can be on at once. With both off you can still use the shortcut.";
+"首次开启后，如系统提示需要批准，请在「系统设置 → 通用 → 登录项」中允许。" = "If macOS asks for approval the first time, allow it in System Settings → General → Login Items.";
+
+/* ---------- 快捷键页 ---------- */
+"默认 ⌥⇥：按住 Option 连按 Tab 循环，松开 Option 激活。" = "Default is ⌥⇥: hold Option and press Tab to cycle, then release Option to activate.";
+"「全部窗口」包含其它空间、隐藏与最小化的窗口；「仅指示灯」只列未被 ⌘M 最小化、未被 ⌘H 隐藏的窗口。" = "All Windows includes windows on other Spaces, hidden and minimized ones. Lit Windows Only lists windows not minimized with ⌘M or hidden with ⌘H.";
+"默认左 ⌘Tab 显示全部窗口，右 ⌘Tab 只显示指示灯亮的窗口。两个快捷键和各自的范围都可以更改。" = "By default Left ⌘Tab shows all windows and Right ⌘Tab shows lit windows only. Both shortcuts and their scopes are editable.";
+"这一项只影响第二快捷键；「仅指示灯」只列未被 ⌘M 最小化、未被 ⌘H 隐藏的窗口。" = "Affects the secondary shortcut only. Lit Windows Only lists windows not minimized with ⌘M or hidden with ⌘H.";
+"沿用主快捷键的修饰键：按住修饰键时，Tab 向下切换，反向键向上切换。" = "Shares the main shortcut's modifiers: while holding them, Tab moves down the list and this key moves up.";
+"与主快捷键相同，实际只会触发主快捷键。" = "Same as the main shortcut, so only the main one ever fires.";
+"与主快捷键的按键相同，反向切换不会生效。" = "Same key as the main shortcut, so reverse cycling won't work.";
+"没有修饰键，容易与日常输入冲突。" = "No modifier key, so it may clash with normal typing.";
+"限制左 / 右 Command 才触发" = "Only trigger with the left or right Command key";
+"按下快捷键…" = "Press shortcut…";
+"按下按键…" = "Press a key…";
+"录制" = "Record";
+"恢复默认" = "Reset";
+
+/* ---------- 权限页 ---------- */
+"授权后请重启 App；若仍显示未授权，请先在系统设置中移除旧条目，再添加当前 App。" = "Restart the app after granting. If it still shows as not granted, remove the old entry in System Settings and add the current app again.";
+"读取窗口列表、激活窗口所必需。" = "Required to read the window list and activate windows.";
+"生成窗口缩略图所必需；未授权时列表会退化为纯文字。" = "Required for window thumbnails. Without it the list falls back to plain text.";
+
+/* ---------- 过滤规则页 ---------- */
+"被忽略的应用不会出现在切换器中，修改在下次唤起时生效。" = "Ignored apps never appear in the switcher. Changes apply the next time it opens.";
+"已忽略 %lld 个应用" = "%lld apps ignored";
+
+/* ---------- 切换器面板 ---------- */
+"正在读取窗口…" = "Reading windows…";
+"正在读取…" = "Reading…";
+"没有匹配的窗口" = "No matching windows";
+"⌫ 删除字符，⎋ 清空关键词" = "⌫ deletes a character, ⎋ clears the query";
+"没有可切换的窗口" = "No windows to switch to";
+"无法读取窗口" = "Can't read windows";
+"可能都最小化了、在其它 Space，或被过滤规则隐藏" = "They may be minimized, on another Space, or hidden by your filters";
+"请确认已在系统设置中授予辅助功能权限" = "Make sure Accessibility is granted in System Settings";
+"打开系统设置" = "Open System Settings";
+"⌘⌫ 关闭" = "⌘⌫ Close";
+"⌃⌘W 关窗" = "⌃⌘W Close";
+"⌃⌘M 最小化" = "⌃⌘M Minimize";
+"⌃⌘H 隐藏" = "⌃⌘H Hide";
+"⎋ 取消" = "⎋ Cancel";
+"%lld 个应用" = "%lld apps";
+"%lld 个窗口" = "%lld windows";
+"隐藏" = "Hidden";
+"最小化" = "Minimized";
+"其它空间" = "Other Space";
+"关闭窗口" = "Close window";
+
+/* ---------- 面板状态提示（AppKit） ---------- */
+"TabCraft 偏好设置" = "TabCraft Settings";
+"需要屏幕录制权限才能显示预览图" = "Screen Recording permission is needed for thumbnails";
+"该窗口已关闭" = "That window is already closed";
+"切换失败，请重试" = "Couldn't switch. Try again.";
+"无法最小化" = "Couldn't minimize";
+"已无窗口" = "No windows left";
+"无法关闭" = "Couldn't close";
+"无法退出 %@" = "Couldn't quit %@";
+"已退出 %@" = "Quit %@";
+"无法隐藏" = "Couldn't hide";
+"已隐藏 %@" = "Hid %@";
+
+/* ---------- 关于页 ---------- */
+"macOS 14+ 原生窗口切换器" = "A native window switcher for macOS 14+";
+"⌘Tab 接管 · 缩略图预览 · 字母直达 · 窗口操作" = "⌘Tab takeover · Thumbnails · Quick Keys · Window actions";
+"检查更新" = "Check for Updates";
+"TabCraft 的作者" = "Author of TabCraft";
+"请我喝杯咖啡" = "Buy Me a Coffee";
+"项目主页" = "Project Page";
+"请作者喝杯咖啡" = "Buy the Author a Coffee";
+"扫码即可，感谢支持" = "Just scan the code. Thanks for the support!";
+"微信支付" = "WeChat Pay";
+"支付宝" = "Alipay";
+"缺少收款码" = "Code missing";
+"尚未检查更新" = "Not checked yet";
+"正在检查…" = "Checking…";
+"已是最新版本" = "Up to date";
+"可更新到 %@" = "Version %@ available";
+"正在下载…" = "Downloading…";
+"正在安装…" = "Installing…";
+"检查更新失败" = "Update check failed";
+"发现 %@" = "Version %@ found";
+"下载并安装" = "Download & Install";
+"前往下载" = "Download Page";
+"正在下载 %@" = "Downloading %@";
+"正在安装" = "Installing";
+"更新失败" = "Update Failed";
+"安装更新失败" = "Failed to install the update";
+"安装更新失败：%@" = "Failed to install the update: %@";
+"检查更新失败：%@" = "Update check failed: %@";
+"切换后界面文案立即更新，无需重启。" = "Takes effect immediately — no restart needed.";
+
+/* ---------- 更新错误（UpdateChecker） ---------- */
+"暂无公开更新源（仓库未公开）" = "No public update source (the repository is private)";
+"更新信息格式不正确" = "Unexpected update format";
+"GitHub 接口访问受限，请稍后再试" = "GitHub API is rate limited. Try again later.";
+"该发行版没有可用的安装包" = "This release has no installable package";
+"下载安装包失败" = "Couldn't download the package";
+"解压或替换应用失败" = "Couldn't unpack or replace the app";
+"应用所在目录不可写，请手动下载安装" = "The app folder isn't writable. Please install it manually.";
+
+/* ---------- 菜单与弹窗（AppKit） ---------- */
+"显示面板" = "Show Panel";
+"偏好设置…" = "Settings…";
+"退出 TabCraft" = "Quit TabCraft";
+"内存 %@ · CPU %@" = "Memory %@ · CPU %@";
+"关于 TabCraft" = "About TabCraft";
+"隐藏 TabCraft" = "Hide TabCraft";
+"隐藏其他" = "Hide Others";
+"全部显示" = "Show All";
+"窗口" = "Window";
+"需要授予两项系统权限" = "Two permissions are required";
+"辅助功能：读取并切换窗口；屏幕录制：生成窗口缩略图。授权后建议重启 TabCraft。" = "Accessibility reads and switches windows; Screen Recording captures thumbnails. Restart TabCraft after granting them.";
+"请求辅助功能" = "Grant Accessibility";
+"打开屏幕录制设置" = "Open Screen Recording";
+"稍后" = "Later";
+"无法更新开机自启动" = "Couldn't update the Login Item";

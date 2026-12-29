@@ -13,7 +13,7 @@ struct SidebarRuntimeFooter: View {
                 Circle()
                     .fill(store.settings.isEnabled ? Color.green : Color.secondary)
                     .frame(width: 6, height: 6)
-                Text(store.settings.isEnabled ? "运行中" : "已暂停")
+                Text(Localized.text(store.settings.isEnabled ? "运行中" : "已暂停"))
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(store.settings.isEnabled ? Color.primary : Color.secondary)
                 Spacer(minLength: 0)
@@ -25,11 +25,17 @@ struct SidebarRuntimeFooter: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 metricRow(icon: "memorychip", text: stats.memoryText)
-                metricRow(icon: "cpu", text: stats.cpuText)
+                // CPU 是 5 秒采样一次算出来的平均值，标出来避免被当成瞬时占用。
+                metricRow(
+                    icon: "cpu",
+                    text: stats.cpuText,
+                    suffix: "5s 均",
+                    hint: "进程 CPU 占用：最近 5 秒的平均值，单核满载为 100%"
+                )
             }
 
             HStack(spacing: 6) {
-                Button(store.settings.isEnabled ? "暂停" : "继续") {
+                Button(Localized.text(store.settings.isEnabled ? "暂停" : "继续")) {
                     store.settings.isEnabled.toggle()
                 }
                 .frame(maxWidth: .infinity)
@@ -54,8 +60,8 @@ struct SidebarRuntimeFooter: View {
         .padding(.top, 8)
     }
 
-    private func metricRow(icon: String, text: String) -> some View {
-        HStack(spacing: 5) {
+    private func metricRow(icon: String, text: String, suffix: String? = nil, hint: String? = nil) -> some View {
+        let row = HStack(spacing: 5) {
             Image(systemName: icon)
                 .font(.system(size: 8.5, weight: .medium))
                 .foregroundStyle(.tertiary)
@@ -64,6 +70,18 @@ struct SidebarRuntimeFooter: View {
                 .font(.system(size: 9.5, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
+            if let suffix {
+                Text(Localized.text(suffix))
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        return Group {
+            if let hint {
+                row.help(Localized.text(hint))
+            } else {
+                row
+            }
         }
     }
 }

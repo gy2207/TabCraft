@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotkey: GlobalHotkeyMonitor?
     private var settingsObserver: NSObjectProtocol?
     private var activityToken: NSObjectProtocol?
+    /// 主菜单上次构建时的界面语言：语言变了才重建，避免每次改设置都重做菜单。
+    private var menuLanguage: AppLanguage?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 常驻后台的辅助工具会被 App Nap 降频，空闲一段时间后第一次唤起明显变慢。
@@ -56,6 +58,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.applyIconVisibility()
+                // 界面语言变化：AppKit 的菜单与窗口标题不跟 SwiftUI 的 locale 走，需要重建。
+                if self?.menuLanguage != SettingsStore.shared.settings.appLanguage {
+                    self?.configureMainMenu()
+                }
+                self?.switcher?.refreshSettingsWindowTitle()
                 // 用户把快捷键设成 ⌘Tab 时静默接管系统切换器，不弹提示也不要求手动开启。
                 if SystemCmdTabTakeover.syncWithSettings(SettingsStore.shared.settings) {
                     SystemCmdTabTakeover.restartDock()
@@ -104,10 +111,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// 无主菜单时，偏好设置窗口打开后 ⌘Q、⌘W、⌘H 都不会响应。
+    /// 菜单项文字是 AppKit 层的字符串：建菜单时按当前界面语言取一次。
     private func configureMainMenu() {
+        menuLanguage = SettingsStore.shared.settings.appLanguage
         let appMenu = NSMenu()
         let aboutItem = NSMenuItem(
-            title: "关于 TabCraft",
+            title: Localized.text("关于 TabCraft"),
             action: #selector(showAboutPanel),
             keyEquivalent: ""
         )
@@ -115,25 +124,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(aboutItem)
         appMenu.addItem(.separator())
         appMenu.addItem(
-            withTitle: "隐藏 TabCraft",
+            withTitle: Localized.text("隐藏 TabCraft"),
             action: #selector(NSApplication.hide(_:)),
             keyEquivalent: "h"
         )
         let hideOthers = NSMenuItem(
-            title: "隐藏其他",
+            title: Localized.text("隐藏其他"),
             action: #selector(NSApplication.hideOtherApplications(_:)),
             keyEquivalent: "h"
         )
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(hideOthers)
         appMenu.addItem(
-            withTitle: "全部显示",
+            withTitle: Localized.text("全部显示"),
             action: #selector(NSApplication.unhideAllApplications(_:)),
             keyEquivalent: ""
         )
         appMenu.addItem(.separator())
         appMenu.addItem(
-            withTitle: "退出 TabCraft",
+            withTitle: Localized.text("退出 TabCraft"),
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )
@@ -141,14 +150,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appMenuItem = NSMenuItem()
         appMenuItem.submenu = appMenu
 
-        let windowMenu = NSMenu(title: "窗口")
+        let windowMenu = NSMenu(title: Localized.text("窗口"))
         windowMenu.addItem(
-            withTitle: "关闭",
+            withTitle: Localized.text("关闭"),
             action: #selector(NSWindow.performClose(_:)),
             keyEquivalent: "w"
         )
         windowMenu.addItem(
-            withTitle: "最小化",
+            withTitle: Localized.text("最小化"),
             action: #selector(NSWindow.performMiniaturize(_:)),
             keyEquivalent: "m"
         )
@@ -174,11 +183,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate()
 
             let alert = NSAlert()
-            alert.messageText = "需要授予两项系统权限"
-            alert.informativeText = "辅助功能：读取并切换窗口；屏幕录制：生成窗口缩略图。授权后建议重启 TabCraft。"
-            alert.addButton(withTitle: "请求辅助功能")
-            alert.addButton(withTitle: "打开屏幕录制设置")
-            alert.addButton(withTitle: "稍后")
+            alert.messageText = Localized.text("需要授予两项系统权限")
+            alert.informativeText = Localized.text("辅助功能：读取并切换窗口；屏幕录制：生成窗口缩略图。授权后建议重启 TabCraft。")
+            alert.addButton(withTitle: Localized.text("请求辅助功能"))
+            alert.addButton(withTitle: Localized.text("打开屏幕录制设置"))
+            alert.addButton(withTitle: Localized.text("稍后"))
 
             let response = alert.runModal()
             if response == .alertFirstButtonReturn {

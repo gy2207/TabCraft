@@ -176,6 +176,7 @@ struct SwitcherView: View {
             // 纵向与横向都允许拖走面板；子视图（图标、卡片）仍能收到点击与悬停。
             .gesture(panelDragGesture, including: .all)
         }
+        .appLocale(settings.appLanguage)
     }
 
     private var panelDragGesture: some Gesture {
@@ -236,24 +237,36 @@ struct SwitcherView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.items.isEmpty {
+            // 空列表有两种原因，不能一律说成权限问题：
+            // 权限缺失时窗口根本枚举不出来；权限正常时则是当前范围里确实没有可切换的窗口
+            // （例如第二快捷键只列指示灯亮的窗口，而剩下的窗口都最小化了）。
+            let trusted = AXBridge.isTrusted(prompt: false)
             VStack(spacing: 8) {
-                Image(systemName: "rectangle.on.rectangle.slash")
+                Image(systemName: trusted ? "rectangle.on.rectangle.slash" : "lock.shield")
                     .font(.system(size: 26, weight: .light))
                     .foregroundStyle(.secondary)
-                Text("没有可切换的窗口")
+                Text(Localized.text(trusted ? "没有可切换的窗口" : "无法读取窗口"))
                     .font(.system(size: 13, weight: .medium))
-                Text("请确认已在系统设置中授予辅助功能权限")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                Button("打开系统设置") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                        NSWorkspace.shared.open(url)
+                if trusted {
+                    Text("可能都最小化了、在其它 Space，或被过滤规则隐藏")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                } else {
+                    Text("请确认已在系统设置中授予辅助功能权限")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Button("打开系统设置") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                            NSWorkspace.shared.open(url)
+                        }
                     }
+                    .controlSize(.small)
+                    .padding(.top, 2)
                 }
-                .controlSize(.small)
-                .padding(.top, 2)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 18)
         } else if settings.layout == .vertical {
             if settings.displayStyle == .thumbnail {
                 verticalThumbnailList
@@ -437,13 +450,15 @@ struct SwitcherView: View {
             if model.settings.quickCloseEnabled {
                 Text("⌘⌫ 关闭")
             }
-            if settings.layout == .horizontal {
-                // 横向面板更宽，把三个窗口操作键都列出来。
-                Text("⌃⌘W 关窗")
-                Text("⌃⌘M 最小化")
-                Text("⌃⌘H 隐藏")
-            } else {
-                Text("⌃⌘W 关窗")
+            if model.settings.panelWindowActionsEnabled {
+                if settings.layout == .horizontal {
+                    // 横向面板更宽，把三个窗口操作键都列出来。
+                    Text("⌃⌘W 关窗")
+                    Text("⌃⌘M 最小化")
+                    Text("⌃⌘H 隐藏")
+                } else {
+                    Text("⌃⌘W 关窗")
+                }
             }
             Text("⎋ 取消")
 
@@ -483,7 +498,13 @@ struct SwitcherView: View {
                     .foregroundStyle(.primary)
             }
         } else {
-            Text(model.isLoading ? "正在读取…" : "\(model.items.count) \(settings.grouping == .app ? "个应用" : "个窗口")")
+            if model.isLoading {
+                Text("正在读取…")
+            } else if settings.grouping == .app {
+                Text("\(model.items.count) 个应用")
+            } else {
+                Text("\(model.items.count) 个窗口")
+            }
         }
     }
 }
@@ -521,10 +542,17 @@ struct QuickKeyBadge: View {
 private struct GlassSelection: View {
     let cornerRadius: CGFloat
     let style: FocusStyle
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// 「跟随系统」按当前外观落到具体的浅色 / 深色两套数值上。
+    private var resolved: FocusStyle {
+        guard style == .system else { return style }
+        return colorScheme == .dark ? .deep : .light
+    }
 
     private var fillColors: [Color] {
-        switch style {
-        case .light:
+        switch resolved {
+        case .light, .system:
             return [
                 Color.white.opacity(0.26),
                 Color.accentColor.opacity(0.28),
@@ -540,8 +568,8 @@ private struct GlassSelection: View {
     }
 
     private var borderColors: [Color] {
-        switch style {
-        case .light:
+        switch resolved {
+        case .light, .system:
             return [
                 Color.white.opacity(0.70),
                 Color.accentColor.opacity(0.35),
@@ -577,16 +605,16 @@ private struct GlassSelection: View {
                     )
             )
             .shadow(
-                color: style == .light ? Color.accentColor.opacity(0.16) : Color.black.opacity(0.28),
-                radius: style == .light ? 8 : 10,
+                color: resolved == .light ? Color.accentColor.opacity(0.16) : Color.black.opacity(0.28),
+                radius: resolved == .light ? 8 : 10,
                 x: 0,
-                y: style == .light ? 3 : 4
+                y: resolved == .light ? 3 : 4
             )
     }
 }
 
 private struct StatusBadge: View {
-    let text: String
+    let text: LocalizedStringKey
 
     var body: some View {
         Text(text)

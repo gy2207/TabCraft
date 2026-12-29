@@ -1,6 +1,10 @@
 import SwiftUI
 import AppKit
 
+/// 每次启动只自动检查一次更新：打开「关于」就能直接看到有没有新版，
+/// 同时避免反复开关设置页把 GitHub 的匿名调用额度耗尽。
+@MainActor private var didAutoCheckUpdateOnce = false
+
 extension SettingsView {
     // MARK: - 关于
 
@@ -49,6 +53,16 @@ extension SettingsView {
                 .padding(.vertical, 14)
             }
 
+            group("语言", info: "切换后界面文案立即更新，无需重启。") {
+                SettingRow(title: "界面语言") {
+                    SettingsDropdown(
+                        selection: $store.settings.appLanguage,
+                        options: AppLanguage.allCases,
+                        label: { $0.title }
+                    )
+                }
+            }
+
             if hasUpdateDetail {
                 group("更新") {
                     updateDetailRow
@@ -88,6 +102,7 @@ extension SettingsView {
         }
         .task {
             await loadAuthorAvatar()
+            await autoCheckUpdatesIfNeeded()
         }
         .sheet(isPresented: $showDonateSheet) {
             donateSheet
@@ -146,7 +161,7 @@ extension SettingsView {
         .frame(width: 420)
     }
 
-    func donateCode(title: String, resource: String) -> some View {
+    func donateCode(title: LocalizedStringKey, resource: String) -> some View {
         VStack(spacing: 6) {
             Group {
                 if let url = Bundle.main.url(forResource: resource, withExtension: "jpg"),
@@ -172,7 +187,7 @@ extension SettingsView {
         }
     }
 
-    var updateStatusText: String {
+    var updateStatusText: LocalizedStringKey {
         switch updateStatus {
         case .idle: return "尚未检查更新"
         case .checking: return "正在检查…"
@@ -258,10 +273,19 @@ extension SettingsView {
             try? await Task.sleep(nanoseconds: 400_000_000)
             NSApp.terminate(nil)
         } catch let error as UpdateChecker.CheckError {
-            updateStatus = .failed(error.errorDescription ?? "安装更新失败")
+            updateStatus = .failed(Localized.text(error.errorDescription ?? "安装更新失败"))
         } catch {
-            updateStatus = .failed("安装更新失败：\(error.localizedDescription)")
+            updateStatus = .failed(Localized.format("安装更新失败：%@", error.localizedDescription))
         }
+    }
+
+    /// 打开「关于」页时后台静默检查一次；已经有结果（可用 / 已是最新 / 失败）就不覆盖。
+    @MainActor
+    func autoCheckUpdatesIfNeeded() async {
+        guard !didAutoCheckUpdateOnce else { return }
+        didAutoCheckUpdateOnce = true
+        guard case .idle = updateStatus else { return }
+        await checkForUpdates()
     }
 
     @MainActor
@@ -275,9 +299,9 @@ extension SettingsView {
                 updateStatus = .upToDate
             }
         } catch let error as UpdateChecker.CheckError {
-            updateStatus = .failed(error.errorDescription ?? "检查更新失败")
+            updateStatus = .failed(Localized.text(error.errorDescription ?? "检查更新失败"))
         } catch {
-            updateStatus = .failed("检查更新失败：\(error.localizedDescription)")
+            updateStatus = .failed(Localized.format("检查更新失败：%@", error.localizedDescription))
         }
     }
 }

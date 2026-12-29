@@ -33,7 +33,7 @@ extension SettingsView {
                     SettingsDropdown(
                         selection: $store.settings.hotkeyScope,
                         options: ListScope.allCases,
-                        label: { $0.title }
+                        label: { Localized.text($0.title) }
                     )
                 }
             }
@@ -68,7 +68,7 @@ extension SettingsView {
                         SettingsDropdown(
                             selection: $store.settings.secondaryScope,
                             options: ListScope.allCases,
-                            label: { $0.title }
+                            label: { Localized.text($0.title) }
                         )
                     }
                 }
@@ -98,11 +98,11 @@ extension SettingsView {
 
     // MARK: - 冲突提示
 
-    var mainHotkeyWarning: String? {
+    var mainHotkeyWarning: LocalizedStringKey? {
         hotkeyWarning(store.settings.hotkey)
     }
 
-    var secondaryHotkeyWarning: String? {
+    var secondaryHotkeyWarning: LocalizedStringKey? {
         guard store.settings.secondaryHotkeyEnabled else { return nil }
         if store.settings.secondaryHotkey == store.settings.hotkey {
             return "与主快捷键相同，实际只会触发主快捷键。"
@@ -110,13 +110,13 @@ extension SettingsView {
         return hotkeyWarning(store.settings.secondaryHotkey)
     }
 
-    var reverseKeyWarning: String? {
+    var reverseKeyWarning: LocalizedStringKey? {
         guard store.settings.reverseKeyCode == store.settings.hotkey.keyCode else { return nil }
         return "与主快捷键的按键相同，反向切换不会生效。"
     }
 
     /// 系统级的按键占用无法枚举，只能拦下几类一定会出问题的组合。
-    func hotkeyWarning(_ combo: HotkeyCombo) -> String? {
+    func hotkeyWarning(_ combo: HotkeyCombo) -> LocalizedStringKey? {
         if combo.modifierFlags.isEmpty {
             return "没有修饰键，容易与日常输入冲突。"
         }

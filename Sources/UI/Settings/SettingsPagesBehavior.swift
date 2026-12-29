@@ -36,15 +36,6 @@ extension SettingsView {
                         .labelsHidden()
                 }
                 CardDivider()
-                SettingRow(
-                    title: "显示前台指示灯",
-                    info: "在未被 ⌘M 最小化、也未被 ⌘H 隐藏的窗口上显示一个小圆点，类似 Dock 的运行指示灯。"
-                ) {
-                    Toggle("", isOn: $store.settings.showFrontmostIndicator)
-                        .toggleStyle(.switch)
-                        .labelsHidden()
-                }
-                CardDivider()
                 SettingRow(title: "排序方式") {
                     SettingsDropdown(
                         selection: $store.settings.sortMode,
@@ -81,8 +72,8 @@ extension SettingsView {
 
             group("快捷操作") {
                 SettingRow(
-                    title: "⌘Delete 快速关闭",
-                    info: "面板打开时按住 ⌘ 再按 Delete，关闭当前选中的窗口；选中的是无窗口应用时直接退出该应用。"
+                    title: "⌘⌫ 快速关闭",
+                    info: "面板打开时按住 ⌘ 再按 ⌫，关闭当前选中的窗口；选中的是无窗口应用时直接退出该应用。在字母直达 / 搜索筛选状态下，⌘⌫ 先当作退格用，不会误关窗口。"
                 ) {
                     Toggle("", isOn: $store.settings.quickCloseEnabled)
                         .toggleStyle(.switch)
@@ -91,11 +82,11 @@ extension SettingsView {
                 CardDivider()
                 SettingRow(
                     title: "面板内窗口操作",
-                    info: "面板打开时对选中项生效：⌃⌘W 关闭窗口、⌃⌘M 最小化、⌃⌘H 隐藏所属应用。用 ⌃⌘ 而不是 ⌘ 是为了不和字母直达 / 搜索输入的首字母抢键。"
+                    info: "面板打开时对选中项生效：⌃⌘W 关闭窗口、⌃⌘M 最小化、⌃⌘H 隐藏所属应用。用 ⌃⌘ 而不是 ⌘ 是为了不和字母直达 / 搜索输入的首字母抢键；关掉后这组快捷键不再响应，面板底部也不再显示对应提示。"
                 ) {
-                    Text("⌃⌘W · ⌃⌘M · ⌃⌘H")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                    Toggle("", isOn: $store.settings.panelWindowActionsEnabled)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
                 }
                 CardDivider()
                 SettingRow(
@@ -107,6 +98,10 @@ extension SettingsView {
                         .labelsHidden()
                 }
             }
+
+            // 「高级」放在启动组之前：行为页内容比可视区高，放在最底部会被滚出屏幕，
+            // 用户根本看不到入口。这里保证它落在首屏内，展开后的卡片紧随其后。
+            advancedGroup
 
             group("启动") {
                 SettingRow(title: "显示在菜单栏") {
@@ -133,8 +128,6 @@ extension SettingsView {
                         .labelsHidden()
                 }
             }
-
-            advancedGroup
         }
     }
 
@@ -187,7 +180,7 @@ extension SettingsView {
                     } else {
                         ForEach(Array(store.settings.passthroughHotkeys.enumerated()), id: \.offset) { pair in
                             CardDivider()
-                            SettingRow(title: pair.element.displayString) {
+                            SettingRow(title: LocalizedStringKey(pair.element.displayString)) {
                                 Button("移除") {
                                     guard store.settings.passthroughHotkeys.indices.contains(pair.offset) else { return }
                                     store.settings.passthroughHotkeys.remove(at: pair.offset)

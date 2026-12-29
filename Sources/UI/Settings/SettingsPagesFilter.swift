@@ -210,8 +210,8 @@ extension SettingsView {
     /// 从访达选择未运行的应用加入过滤规则。
     func chooseApplicationsFromFinder() {
         let panel = NSOpenPanel()
-        panel.title = "选择要忽略的应用"
-        panel.prompt = "添加"
+        panel.title = Localized.text("选择要忽略的应用")
+        panel.prompt = Localized.text("添加")
         panel.allowedContentTypes = [.applicationBundle]
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false

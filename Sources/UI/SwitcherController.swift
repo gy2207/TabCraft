@@ -324,7 +324,7 @@ final class SwitcherController {
                 backing: .buffered,
                 defer: false
             )
-            window.title = "TabCraft 偏好设置"
+            window.title = Localized.text("TabCraft 偏好设置")
             window.contentView = NSHostingView(rootView: SettingsView())
             window.isReleasedWhenClosed = false
             window.center()
@@ -353,8 +353,14 @@ final class SwitcherController {
         }
 
         NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.title = Localized.text("TabCraft 偏好设置")
         settingsWindow?.makeKeyAndOrderFront(nil)
         settingsWindow?.orderFrontRegardless()
+    }
+
+    /// 界面语言变化后刷新设置窗口标题（AppKit 的文字不跟 SwiftUI 的 locale 走）。
+    func refreshSettingsWindowTitle() {
+        settingsWindow?.title = Localized.text("TabCraft 偏好设置")
     }
 
     var isSettingsVisible: Bool {
@@ -438,8 +444,13 @@ final class SwitcherController {
     private var quickKeyFilterLetter: String?
 
     /// 按应用名首字母筛候选；不同应用可以共用同一字母，之后再走 1…9 的二级候选。
+    /// 窗口标题的首字母也算命中：角标用的是应用名（中文按拼音），但用户往往直接按
+    /// 眼前窗口标题的首字母，只认应用名会让这些按键「按了没反应」。
     private func items(withInitial letter: String, in items: [WindowItem]) -> [WindowItem] {
-        items.filter { QuickKeyAssigner.initialLetter(of: $0.appName).map(String.init) == letter }
+        items.filter { item in
+            if QuickKeyAssigner.initialLetter(of: item.appName).map(String.init) == letter { return true }
+            return QuickKeyAssigner.initialLetter(of: item.displayTitle).map(String.init) == letter
+        }
     }
 
     /// 当前应显示的条目：先按关键词筛选，再按字母直达选中的字母筛选。
@@ -714,7 +725,15 @@ final class SwitcherController {
         return WindowEnumerator.containsWindow(id: item.windowID)
     }
 
-    private func showStatus(_ message: String) {
+    private func showStatus(_ key: String) {
+        showLocalizedStatus(Localized.text(key))
+    }
+
+    private func showStatus(_ key: String, _ argument: String) {
+        showLocalizedStatus(Localized.format(key, argument))
+    }
+
+    private func showLocalizedStatus(_ message: String) {
         model.statusMessage = message
         statusClearTask?.cancel()
         statusClearTask = Task { [weak self] in
@@ -757,8 +776,12 @@ final class SwitcherController {
         let item = model.items[index]
         // 不透明应用（拿不到辅助功能窗口）没有可点的关闭按钮；单窗口应用关掉唯一窗口也只剩空壳。
         // 这两种都直接退出应用，避免「第一次只关窗口、再按一次才退出」。
-        let windowCount = allItems.filter { $0.pid == item.pid }.count
-        if item.isStateUnverified || windowCount <= 1 {
+        // 窗口数必须用应用真实窗口数：面板里的条目可能因为「仅指示灯亮的窗口」呼出范围、
+        // 不显示最小化/已隐藏/其它 Space 等显示偏好而被砍到只剩一条，
+        // 那种情况关掉一条并不等于关掉应用的最后一个窗口。
+        let windowCount = max(item.appWindowCount, allItems.filter { $0.pid == item.pid }.count)
+        // 按应用分组时一行就代表整个应用，没有「当前窗口」可选，沿用整应用退出的行为。
+        if item.isStateUnverified || model.settings.grouping == .app || windowCount <= 1 {
             quitApplication(item)
             return
         }
@@ -785,7 +808,7 @@ final class SwitcherController {
             try? await Task.sleep(for: .milliseconds(250))
             guard let self, self.panel.isVisible else { return }
             guard app.isTerminated else {
-                self.showStatus("无法退出 \(item.appName)")
+                self.showStatus("无法退出 %@", item.appName)
                 return
             }
             self.allItems.removeAll { $0.pid == item.pid }
@@ -793,7 +816,7 @@ final class SwitcherController {
             self.model.items = items
             self.model.selectedIndex = min(self.model.selectedIndex, max(items.count - 1, 0))
             self.assignQuickKeys()
-            self.showStatus("已退出 \(item.appName)")
+            self.showStatus("已退出 %@", item.appName)
             self.positionPanel(rows: items.count, settings: self.model.settings)
             self.scheduleReconcile()
         }
@@ -810,7 +833,7 @@ final class SwitcherController {
                 return
             }
             guard self.panel.isVisible else { return }
-            self.showStatus("已隐藏 \(item.appName)")
+            self.showStatus("已隐藏 %@", item.appName)
             self.allItems.removeAll { $0.pid == item.pid }
             let items = self.filteredItems(from: self.allItems)
             self.model.items = items
@@ -863,7 +886,27 @@ final class SwitcherController {
         var width: CGFloat
         var height: CGFloat
 
-        if settings.layout == .horizontal && settings.displayStyle == .icon {
+        if rows == 0 {
+            // 空状态（没有窗口 / 关键词无匹配）：里面是一段说明文字，不能按「一个条目」的高度算，
+            // 否则图标和说明会被面板上下边缘裁掉。这里按两行正文的高度留出空间。
+            let metrics = DisplayMetrics(percent: settings.displayScalePercent)
+            if settings.layout == .horizontal && settings.displayStyle == .icon {
+                let bar = IconBarMetrics(percent: settings.displayScalePercent)
+                width = max(bar.idealWidth(count: 1), 340 * CGFloat(settings.displayScalePercent) / 100)
+                height = max(bar.barHeight(iconSize: bar.iconSize(forWidth: width, count: 1)), 130)
+            } else if settings.layout == .horizontal {
+                let layout = metrics.thumbnailGrid(
+                    count: 1,
+                    maxWidth: visible.width * 0.8,
+                    maxHeight: visible.height - DisplayMetrics.screenMargin
+                )
+                width = layout.width
+                height = max(layout.height, 150)
+            } else {
+                width = metrics.verticalPanelWidth
+                height = DisplayMetrics.footerChrome + metrics.iconRowHeight * 2
+            }
+        } else if settings.layout == .horizontal && settings.displayStyle == .icon {
             // 横向图标条：宽度按数量自适应，超出屏幕时由视图缩小图标，不滚动。
             let bar = IconBarMetrics(percent: settings.displayScalePercent)
             let count = max(rows, 1)
@@ -893,6 +936,18 @@ final class SwitcherController {
 
         width = min(width, visible.width - DisplayMetrics.screenMargin)
         height = min(height, visible.height - DisplayMetrics.screenMargin)
+
+        // 面板已经在屏幕上时（关闭 / 最小化一条之后的重排），只改尺寸、钉住顶边：
+        // 否则每次都按屏幕中心重新摆，剩下的条目会整体位移，指针下的目标被悄悄挪走。
+        if panel.isVisible {
+            let current = panel.frame
+            let union = NSScreen.screens.reduce(CGRect.null) { $0.union($1.visibleFrame) }
+            var origin = CGPoint(x: current.minX, y: current.maxY - height)
+            origin.x = min(max(origin.x, union.minX), max(union.maxX - width, union.minX))
+            origin.y = min(max(origin.y, union.minY), max(union.maxY - height, union.minY))
+            panel.setFrame(NSRect(origin: origin, size: CGSize(width: width, height: height)), display: true)
+            return
+        }
 
         // 出现位置：跟随鼠标所在屏幕、固定主屏幕，或回到上次拖动的位置。
         var target = screen
@@ -1096,7 +1151,7 @@ final class SwitcherController {
 
         // ⌃⌘W / ⌃⌘M / ⌃⌘H：对当前选中条目关闭窗口、最小化窗口、隐藏整个应用。
         // 不用单纯的 ⌘W/⌘M/⌘H：呼出后 ⌘ 一直按着，字母直达和搜索输入都会被它抢走。
-        if commandFlags == [.command, .control] {
+        if model.settings.panelWindowActionsEnabled, commandFlags == [.command, .control] {
             switch keyCode {
             case 13: // W
                 closeWindowOnly(at: model.selectedIndex)

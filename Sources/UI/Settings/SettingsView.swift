@@ -24,6 +24,7 @@ struct SettingsView: View {
             contentScroll
         }
         .frame(minWidth: 700, minHeight: 440)
+        .appLocale(store.settings.appLanguage)
         .onAppear { RuntimeStats.shared.start() }
         .onDisappear { RuntimeStats.shared.stop() }
         .alert("无法更新开机自启动", isPresented: Binding(
@@ -103,8 +104,8 @@ struct SettingsView: View {
 
     /// 一组设置：小标题 + 一张卡片。
     func group<Content: View>(
-        _ title: String,
-        info: String? = nil,
+        _ title: LocalizedStringKey,
+        info: LocalizedStringKey? = nil,
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {

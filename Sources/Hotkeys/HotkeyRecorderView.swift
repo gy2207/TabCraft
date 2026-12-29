@@ -19,7 +19,7 @@ struct HotkeyRecorderView: View {
                         .fill(Color.secondary.opacity(isRecording ? 0.22 : 0.12))
                 )
 
-            Button(isRecording ? "按下快捷键…" : "录制") {
+            Button(isRecording ? LocalizedStringKey("按下快捷键…") : LocalizedStringKey("录制")) {
                 isRecording ? stopRecording() : startRecording()
             }
             .buttonStyle(.bordered)
@@ -41,9 +41,9 @@ struct HotkeyRecorderView: View {
                     options: CommandSide.allCases,
                     label: {
                         switch $0 {
-                        case .any: return "左右都触发"
-                        case .left: return "仅左 ⌘"
-                        case .right: return "仅右 ⌘"
+                        case .any: return Localized.text("左右都触发")
+                        case .left: return Localized.text("仅左 ⌘")
+                        case .right: return Localized.text("仅右 ⌘")
                         }
                     }
                 )
@@ -143,7 +143,7 @@ struct ReverseKeyRecorderView: View {
                         .fill(Color.secondary.opacity(isRecording ? 0.22 : 0.12))
                 )
 
-            Button(isRecording ? "按下按键…" : "录制") {
+            Button(isRecording ? LocalizedStringKey("按下按键…") : LocalizedStringKey("录制")) {
                 isRecording ? stopRecording() : startRecording()
             }
             .buttonStyle(.bordered)

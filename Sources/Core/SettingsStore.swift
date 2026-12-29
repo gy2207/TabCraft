@@ -1,12 +1,40 @@
 import AppKit
 import Observation
 
+/// 界面语言：跟随系统，或强制使用简体中文 / 英文。
+/// 只影响界面文案，不改动读屏与系统级本地化行为。
+enum AppLanguage: String, Codable, CaseIterable, Identifiable {
+    case system
+    case chinese
+    case english
+
+    var id: String { rawValue }
+
+    /// 下拉菜单里的标题。语言名本身不翻译，「跟随系统」跟随界面语言。
+    var title: String {
+        switch self {
+        case .system: return Localized.text("跟随系统")
+        case .chinese: return "简体中文"
+        case .english: return "English"
+        }
+    }
+
+    /// 注入 SwiftUI 环境的 locale；`.system` 返回 nil，表示不覆盖、跟系统走。
+    var locale: Locale? {
+        switch self {
+        case .system: return nil
+        case .chinese: return Locale(identifier: "zh-Hans")
+        case .english: return Locale(identifier: "en")
+        }
+    }
+}
+
 enum GlassKind: String, Codable, CaseIterable, Identifiable {
     case liquid
     case frosted
 
     var id: String { rawValue }
-    var title: String { self == .liquid ? "液态玻璃" : "毛玻璃" }
+    var title: String { Localized.text(self == .liquid ? "液态玻璃" : "毛玻璃") }
 }
 
 enum GlassTint: String, Codable, CaseIterable, Identifiable {
@@ -19,10 +47,10 @@ enum GlassTint: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .none: return "无"
-        case .blue: return "海蓝"
-        case .purple: return "薄紫"
-        case .graphite: return "石墨"
+        case .none: return Localized.text("青白")
+        case .blue: return Localized.text("海蓝")
+        case .purple: return Localized.text("薄紫")
+        case .graphite: return Localized.text("石墨")
         }
     }
 
@@ -41,7 +69,7 @@ enum SortMode: String, Codable, CaseIterable, Identifiable {
     case name
 
     var id: String { rawValue }
-    var title: String { self == .recent ? "最近使用" : "按应用名称" }
+    var title: String { Localized.text(self == .recent ? "最近使用" : "按应用名称") }
 }
 
 /// 呼出面板后的输入方式：搜索关键词过滤、按应用字母直接跳转，或完全关闭输入。
@@ -54,9 +82,9 @@ enum InputMode: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .search: return "搜索"
-        case .quickKey: return "字母直达"
-        case .off: return "关闭"
+        case .search: return Localized.text("搜索")
+        case .quickKey: return Localized.text("字母直达")
+        case .off: return Localized.text("关闭")
         }
     }
 }
@@ -72,10 +100,10 @@ enum PanelScreenMode: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .mouse: return "跟随鼠标"
-        case .mouseRemembering: return "屏幕记忆"
-        case .main: return "主屏幕"
-        case .lastPosition: return "上次位置"
+        case .mouse: return Localized.text("跟随鼠标")
+        case .mouseRemembering: return Localized.text("屏幕记忆")
+        case .main: return Localized.text("主屏幕")
+        case .lastPosition: return Localized.text("上次位置")
         }
     }
 }
@@ -84,7 +112,7 @@ enum LayoutOrientation: String, Codable, CaseIterable, Identifiable {    case ve
     case horizontal
 
     var id: String { rawValue }
-    var title: String { self == .vertical ? "纵向" : "横向" }
+    var title: String { Localized.text(self == .vertical ? "纵向" : "横向") }
 }
 
 enum DisplayStyle: String, Codable, CaseIterable, Identifiable {
@@ -92,7 +120,7 @@ enum DisplayStyle: String, Codable, CaseIterable, Identifiable {
     case icon
 
     var id: String { rawValue }
-    var title: String { self == .thumbnail ? "缩略图" : "仅图标" }
+    var title: String { Localized.text(self == .thumbnail ? "缩略图" : "仅图标") }
 }
 
 enum GroupingMode: String, Codable, CaseIterable, Identifiable {
@@ -100,15 +128,24 @@ enum GroupingMode: String, Codable, CaseIterable, Identifiable {
     case app
 
     var id: String { rawValue }
-    var title: String { self == .window ? "按窗口" : "按应用" }
+    var title: String { Localized.text(self == .window ? "按窗口" : "按应用") }
 }
 
 enum FocusStyle: String, Codable, CaseIterable, Identifiable {
     case light
     case deep
+    /// 跟随系统外观：浅色系统用浅色描边，深色系统用深色描边。
+    case system
 
     var id: String { rawValue }
-    var title: String { self == .light ? "浅色" : "深色" }
+
+    var title: String {
+        switch self {
+        case .light: return Localized.text("浅色")
+        case .deep: return Localized.text("深色")
+        case .system: return Localized.text("跟随系统")
+        }
+    }
 }
 
 /// 菜单栏图标构图：箭头穿过 ⌘，或 ⌘ + 右下角斜箭头角标。
@@ -120,9 +157,9 @@ enum IconStyle: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .classic: return "经典线稿"
-        case .passThrough: return "箭头穿过 ⌘"
-        case .badge: return "⌘ + 角标"
+        case .classic: return Localized.text("经典线稿")
+        case .passThrough: return Localized.text("箭头穿过 ⌘")
+        case .badge: return Localized.text("⌘ + 角标")
         }
     }
 }
@@ -136,9 +173,9 @@ enum AppIconStyle: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .classic: return "经典线稿"
-        case .passThrough: return "箭头穿过 ⌘"
-        case .badge: return "⌘ + 角标"
+        case .classic: return Localized.text("经典线稿")
+        case .passThrough: return Localized.text("箭头穿过 ⌘")
+        case .badge: return Localized.text("⌘ + 角标")
         }
     }
 }
@@ -190,6 +227,8 @@ struct AppSettings: Codable {
     var hideCurrentWindow: Bool = false
     /// 面板打开时，按住 ⌘ 再按 Delete 快速关闭当前选中项。
     var quickCloseEnabled: Bool = true
+    /// 面板打开时是否响应 ⌃⌘W / ⌃⌘M / ⌃⌘H 这一组窗口操作。
+    var panelWindowActionsEnabled: Bool = true
     /// 左右 ⌘ 同时按下时，松开修饰键不再收起面板，方便脱手操作。
     var holdPanelWithBothCommands: Bool = false
     /// 面板打开时额外放行的快捷键（截图工具用），命中的组合直接交给系统。
@@ -216,6 +255,8 @@ struct AppSettings: Codable {
     var sortMode: SortMode = .recent
     var filterRules: [FilterRule] = []
     var hasShownPermissionAlert: Bool = false
+    /// 界面语言：跟随系统或强制中文 / 英文，切换后立即生效。
+    var appLanguage: AppLanguage = .system
 
     init() {}
 
@@ -249,6 +290,7 @@ struct AppSettings: Codable {
         showFrontmostIndicator = try container.decodeIfPresent(Bool.self, forKey: .showFrontmostIndicator) ?? fallback.showFrontmostIndicator
         hideCurrentWindow = try container.decodeIfPresent(Bool.self, forKey: .hideCurrentWindow) ?? fallback.hideCurrentWindow
         quickCloseEnabled = try container.decodeIfPresent(Bool.self, forKey: .quickCloseEnabled) ?? fallback.quickCloseEnabled
+        panelWindowActionsEnabled = try container.decodeIfPresent(Bool.self, forKey: .panelWindowActionsEnabled) ?? fallback.panelWindowActionsEnabled
         holdPanelWithBothCommands = try container.decodeIfPresent(Bool.self, forKey: .holdPanelWithBothCommands) ?? fallback.holdPanelWithBothCommands
         passthroughHotkeys = try container.decodeIfPresent([HotkeyCombo].self, forKey: .passthroughHotkeys) ?? fallback.passthroughHotkeys
         if !container.contains(.displayScalePercent),
@@ -272,6 +314,7 @@ struct AppSettings: Codable {
         sortMode = try container.decodeIfPresent(SortMode.self, forKey: .sortMode) ?? fallback.sortMode
         filterRules = try container.decodeIfPresent([FilterRule].self, forKey: .filterRules) ?? fallback.filterRules
         hasShownPermissionAlert = try container.decodeIfPresent(Bool.self, forKey: .hasShownPermissionAlert) ?? fallback.hasShownPermissionAlert
+        appLanguage = try container.decodeIfPresent(AppLanguage.self, forKey: .appLanguage) ?? fallback.appLanguage
     }
 }
 

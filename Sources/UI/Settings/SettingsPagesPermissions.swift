@@ -56,15 +56,15 @@ extension SettingsView {
     }
 
     func permissionRow(
-        title: String,
-        info: String,
+        title: LocalizedStringKey,
+        info: LocalizedStringKey,
         granted: Bool,
         request: @escaping () -> Void
     ) -> some View {
         SettingRow(title: title, info: info) {
             // 状态文字与按钮都占固定槽位，授权前后右侧内容不会左右跳动。
             HStack(spacing: 8) {
-                Text(granted ? "已授权" : "未授权")
+                Text(Localized.text(granted ? "已授权" : "未授权"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(granted ? Color.green : Color.orange)
                     .frame(width: 44, alignment: .trailing)

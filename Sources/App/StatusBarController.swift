@@ -6,7 +6,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private weak var switcher: SwitcherController?
     private let runningItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let statsItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let showItem = NSMenuItem(title: "显示面板", action: nil, keyEquivalent: "")
+    private let showItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let settingsItem = NSMenuItem(title: "", action: nil, keyEquivalent: ",")
+    private let quitItem = NSMenuItem(title: "", action: nil, keyEquivalent: "q")
 
     init(switcher: SwitcherController) {
         self.switcher = switcher
@@ -39,18 +41,19 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         showItem.action = #selector(showSwitcher)
         menu.addItem(showItem)
 
-        let settingsItem = NSMenuItem(title: "偏好设置…", action: #selector(showSettings), keyEquivalent: ",")
         settingsItem.target = self
+        settingsItem.action = #selector(showSettings)
         menu.addItem(settingsItem)
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "退出 TabCraft", action: #selector(quit), keyEquivalent: "q")
         quitItem.target = self
+        quitItem.action = #selector(quit)
         menu.addItem(quitItem)
 
         statusItem.menu = menu
         applyRunningState()
+        applyTitles()
     }
 
     func setVisible(_ visible: Bool) {
@@ -66,6 +69,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        applyTitles()
         applyRunningState()
         applyStats()
     }
@@ -74,7 +78,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private func applyStats() {
         let stats = RuntimeStats.shared
         stats.refreshNow()
-        let text = "内存 \(stats.memoryText) · CPU \(stats.cpuText)"
+        let text = Localized.format("内存 %@ · CPU %@", stats.memoryText, stats.cpuText)
         statsItem.attributedTitle = NSAttributedString(
             string: text,
             attributes: [
@@ -86,9 +90,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     private func applyRunningState() {
         let enabled = SettingsStore.shared.settings.isEnabled
-        runningItem.title = enabled ? "运行中" : "未运行"
+        runningItem.title = Localized.text(enabled ? "运行中" : "未运行")
         runningItem.state = enabled ? .on : .off
         showItem.isEnabled = enabled
+    }
+
+    /// 菜单项文字是 AppKit 层字符串，界面语言切换后要在下次打开菜单前重新取一遍。
+    private func applyTitles() {
+        showItem.title = Localized.text("显示面板")
+        settingsItem.title = Localized.text("偏好设置…")
+        quitItem.title = Localized.text("退出 TabCraft")
     }
 
     @objc private func toggleRunning() {

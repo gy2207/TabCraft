@@ -103,13 +103,13 @@ final class FixedPopUpButton: NSPopUpButton {
 
 /// 左标签、右控件的标准行，保证各页控件边界对齐。
 struct SettingRow<Content: View>: View {
-    let title: String
-    var info: String?
+    let title: LocalizedStringKey
+    var info: LocalizedStringKey?
     let content: Content
 
     init(
-        title: String,
-        info: String? = nil,
+        title: LocalizedStringKey,
+        info: LocalizedStringKey? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
@@ -169,7 +169,7 @@ struct CardDivider: View {
 
 /// 行内警告，用于快捷键冲突这类需要立刻看到的问题。
 struct SettingWarningRow: View {
-    let text: String
+    let text: LocalizedStringKey
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -188,7 +188,7 @@ struct SettingWarningRow: View {
 
 /// 说明入口：点开是气泡，悬停也有一行提示。
 struct InfoBadge: View {
-    let text: String
+    let text: LocalizedStringKey
     @State var isPresented = false
 
     var body: some View {
@@ -201,13 +201,16 @@ struct InfoBadge: View {
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
-        .help(text)
+        .help(Text(text))
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             Text(text)
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
+                // 说明文字较长：给足宽度并允许按整段折行，避免窄条里把「松开」这类词拆到两行。
+                .lineSpacing(2)
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(width: 230, alignment: .leading)
+                .frame(width: 300, alignment: .leading)
                 .padding(12)
         }
     }
@@ -242,7 +245,7 @@ struct AppPickerRow: View {
                 }
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(app.localizedName ?? "未知应用")
+                    Text(verbatim: app.localizedName ?? Localized.text("未知应用"))
                         .font(.system(size: 12))
                         .lineLimit(1)
 
@@ -283,7 +286,7 @@ enum SettingsTab: String, CaseIterable, Hashable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String {
+    var title: LocalizedStringKey {
         switch self {
         case .appearance: return "外观"
         case .layout: return "排列与尺寸"

@@ -39,13 +39,22 @@ extension SettingsView {
             group("外观细节") {
                 SettingRow(
                     title: "焦点样式",
-                    info: "选中窗口的描边风格：浅色更轻，深色更醒目。"
+                    info: "选中窗口的描边风格：浅色更轻，深色更醒目；「跟随系统」会按系统当前是浅色还是深色外观自动选用前两种。"
                 ) {
                     SettingsDropdown(
                         selection: $store.settings.focusStyle,
                         options: FocusStyle.allCases,
                         label: { $0.title }
                     )
+                }
+                CardDivider()
+                SettingRow(
+                    title: "显示前台指示灯",
+                    info: "在未被 ⌘M 最小化、也未被 ⌘H 隐藏的窗口上显示一个小圆点，类似 Dock 的运行指示灯。"
+                ) {
+                    Toggle("", isOn: $store.settings.showFrontmostIndicator)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
                 }
                 CardDivider()
                 SettingRow(title: "圆角", info: "面板与窗口卡片的圆角半径。") {

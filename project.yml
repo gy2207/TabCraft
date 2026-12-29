@@ -4,6 +4,9 @@ options:
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
+  # 源码里的文案就是中文，把开发语言声明为 zh-Hans：
+  # 选择「简体中文」时系统才能回落到中文原文，而不是直接命中 en.lproj。
+  developmentLanguage: zh-Hans
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -26,8 +29,8 @@ targets:
       properties:
         CFBundleDisplayName: TabCraft
         CFBundleName: TabCraft
-        CFBundleShortVersionString: "1.6.3"
-        CFBundleVersion: "22"
+        CFBundleShortVersionString: "1.6.4"
+        CFBundleVersion: "23"
         CFBundleIconFile: AppIcon
         LSUIElement: true
         LSMinimumSystemVersion: "14.0"

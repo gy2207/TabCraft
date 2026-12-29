@@ -104,6 +104,9 @@ final class WindowEnumerator {
         }
 
         var itemsByPID: [pid_t: [WindowItem]] = [:]
+        /// 每个应用真实拥有的窗口数：在所有显示偏好过滤之前统计，
+        /// 供 ⌘⌫ 判断「单窗口应用」使用，避免显示偏好把多窗口应用变窄成一条。
+        var realWindowCountByPID: [pid_t: Int] = [:]
         var representedFingerprints = Set<String>()
         /// 每个应用里已经被 CG 窗口占用的 AX 记录下标，避免同一条记录被匹配给多个窗口。
         var claimedAXIndices: [pid_t: Set<Int>] = [:]
@@ -183,13 +186,17 @@ final class WindowEnumerator {
             )
 
             if item.isMinimized {
+                realWindowCountByPID[window.pid, default: 0] += 1
                 if !settings.showMinimized { continue }
             } else if !item.isOnScreen {
+                realWindowCountByPID[window.pid, default: 0] += 1
                 if application.isHidden {
                     if !settings.showHiddenApps { continue }
                 } else if !settings.showOtherSpaces {
                     continue
                 }
+            } else {
+                realWindowCountByPID[window.pid, default: 0] += 1
             }
 
             itemsByPID[window.pid, default: []].append(item)
@@ -204,12 +211,6 @@ final class WindowEnumerator {
                 // 已经匹配到 CG 窗口的记录不再补一条，避免同一窗口出现两次。
                 if claimed.contains(index) { continue }
                 if let id = record.windowID, surfacesByID[id] != nil { continue }
-                if record.isMinimized {
-                    if !settings.showMinimized { continue }
-                } else {
-                    if application.isHidden && !settings.showHiddenApps { continue }
-                    if surfacesAvailable && !settings.showOtherSpaces { continue }
-                }
 
                 let title = record.title.trimmingCharacters(in: .whitespacesAndNewlines)
                 if title.isEmpty && record.subrole != "AXStandardWindow" { continue }
@@ -225,6 +226,16 @@ final class WindowEnumerator {
                 let frame = record.frame ?? .zero
                 let key = fingerprint(pid: pid, title: title, frame: frame)
                 if representedFingerprints.contains(key) { continue }
+
+                // 确认为真实窗口后再计数，之后才按显示偏好决定要不要列出来。
+                realWindowCountByPID[pid, default: 0] += 1
+
+                if record.isMinimized {
+                    if !settings.showMinimized { continue }
+                } else {
+                    if application.isHidden && !settings.showHiddenApps { continue }
+                    if surfacesAvailable && !settings.showOtherSpaces { continue }
+                }
 
                 let windowID = record.windowID ?? syntheticWindowID(pid: pid, sequence: index)
                 let item = WindowItem(
@@ -322,7 +333,11 @@ final class WindowEnumerator {
                     return lhs.offset < rhs.offset
                 }.map(\.element)
             }
-            items.append(contentsOf: windows)
+            items.append(contentsOf: windows.map { window in
+                var window = window
+                window.appWindowCount = realWindowCountByPID[window.pid] ?? 0
+                return window
+            })
         }
 
         let activeRules = settings.filterRules.filter {
@@ -356,7 +371,9 @@ final class WindowEnumerator {
                     isMinimized: representative.isMinimized,
                     axElement: representative.axElement,
                     app: representative.app,
-                    isAppOnly: representative.isAppOnly
+                    isAppOnly: representative.isAppOnly,
+                    isStateUnverified: representative.isStateUnverified,
+                    appWindowCount: representative.appWindowCount
                 )
             }
         }
