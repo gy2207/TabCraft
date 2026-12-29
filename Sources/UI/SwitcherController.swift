@@ -727,7 +727,24 @@ final class SwitcherController {
     private func minimize(at index: Int) {
         guard model.items.indices.contains(index) else { return }
         guard WindowActions.minimize(model.items[index]) else {
-            showStatus("无法最小化该窗口")
+            showStatus("无法最小化")
+            return
+        }
+        removeItem(at: index)
+        positionPanel(rows: model.items.count, settings: model.settings)
+        scheduleReconcile()
+    }
+
+    /// ⌃⌘W：只关窗口，绝不退出应用（要退出用 ⌘⌫）。
+    private func closeWindowOnly(at index: Int) {
+        guard model.items.indices.contains(index) else { return }
+        let item = model.items[index]
+        guard !item.isAppOnly else {
+            showStatus("已无窗口")
+            return
+        }
+        guard WindowActions.close(item) else {
+            showStatus("无法关闭")
             return
         }
         removeItem(at: index)
@@ -737,13 +754,49 @@ final class SwitcherController {
 
     private func closeWindow(at index: Int) {
         guard model.items.indices.contains(index) else { return }
-        guard WindowActions.close(model.items[index]) else {
-            showStatus("无法关闭该窗口")
+        let item = model.items[index]
+        // 不透明应用（拿不到辅助功能窗口）没有可点的关闭按钮；单窗口应用关掉唯一窗口也只剩空壳。
+        // 这两种都直接退出应用，避免「第一次只关窗口、再按一次才退出」。
+        let windowCount = allItems.filter { $0.pid == item.pid }.count
+        if item.isStateUnverified || windowCount <= 1 {
+            quitApplication(item)
+            return
+        }
+        guard WindowActions.close(item) else {
+            showStatus("无法关闭")
             return
         }
         removeItem(at: index)
         positionPanel(rows: model.items.count, settings: model.settings)
         scheduleReconcile()
+    }
+
+    /// 退出整个应用：先发正常退出请求让应用自己保存状态，没响应再强制结束；
+    /// 只有确认进程真的退出后才移除条目，避免列表空了、应用还在后台跑。
+    private func quitApplication(_ item: WindowItem) {
+        guard let app = item.app, !app.isTerminated else {
+            showStatus("无法关闭")
+            return
+        }
+        Task { [weak self] in
+            app.terminate()
+            try? await Task.sleep(for: .milliseconds(700))
+            if !app.isTerminated { app.forceTerminate() }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let self, self.panel.isVisible else { return }
+            guard app.isTerminated else {
+                self.showStatus("无法退出 \(item.appName)")
+                return
+            }
+            self.allItems.removeAll { $0.pid == item.pid }
+            let items = self.filteredItems(from: self.allItems)
+            self.model.items = items
+            self.model.selectedIndex = min(self.model.selectedIndex, max(items.count - 1, 0))
+            self.assignQuickKeys()
+            self.showStatus("已退出 \(item.appName)")
+            self.positionPanel(rows: items.count, settings: self.model.settings)
+            self.scheduleReconcile()
+        }
     }
 
     /// ⌃⌘H：隐藏选中条目所属的整个应用，把它从列表里移除。
@@ -753,7 +806,7 @@ final class SwitcherController {
         Task { [weak self] in
             guard let self else { return }
             guard await WindowActions.hide(item) else {
-                self.showStatus("无法隐藏该应用")
+                self.showStatus("无法隐藏")
                 return
             }
             guard self.panel.isVisible else { return }
@@ -795,10 +848,7 @@ final class SwitcherController {
         guard model.items.indices.contains(model.selectedIndex) else { return }
         let index = model.selectedIndex
         if model.items[index].isAppOnly {
-            model.items[index].app?.terminate()
-            removeItem(at: index)
-            positionPanel(rows: model.items.count, settings: model.settings)
-            scheduleReconcile()
+            quitApplication(model.items[index])
         } else {
             closeWindow(at: index)
         }
@@ -1049,7 +1099,7 @@ final class SwitcherController {
         if commandFlags == [.command, .control] {
             switch keyCode {
             case 13: // W
-                closeWindow(at: model.selectedIndex)
+                closeWindowOnly(at: model.selectedIndex)
                 return true
             case 46: // M
                 minimize(at: model.selectedIndex)

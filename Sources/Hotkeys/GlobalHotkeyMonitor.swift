@@ -39,8 +39,54 @@ final class GlobalHotkeyMonitor {
     private var eventTapRetryTask: Task<Void, Never>?
     private var healthTask: Task<Void, Never>?
     private var settingsObserver: NSObjectProtocol?
+    /// 面板打开时需要放行的「截图类」快捷键：系统默认 ⌘⇧3/4/5/6、
+    /// 用户在系统设置里改过的截图快捷键，以及不带修饰键的功能键（第三方截图工具常用）。
+    private var passthroughShortcuts: Set<String> = []
+
+    /// 按键标识：只比较 TabCraft 关心的四个修饰键，避免 CapsLock 等干扰。
+    private static func shortcutKey(keyCode: UInt16, flags: CGEventFlags) -> String {
+        let relevant = flags.intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl])
+        return "\(keyCode)-\(relevant.rawValue)"
+    }
+
+    /// 读取系统里实际生效的截图快捷键，合并默认组合。
+    private func reloadPassthroughShortcuts() {
+        var combos: [(UInt16, CGEventFlags)] = [
+            (20, [.maskCommand, .maskShift]), // ⌘⇧3
+            (21, [.maskCommand, .maskShift]), // ⌘⇧4
+            (23, [.maskCommand, .maskShift]), // ⌘⇧5
+            (22, [.maskCommand, .maskShift])  // ⌘⇧6
+        ]
+        // 28~32 是「截屏」相关的系统符号快捷键，用户改键后才会写进这个域。
+        if let hotkeys = UserDefaults(suiteName: "com.apple.symbolichotkeys")?
+            .dictionary(forKey: "AppleSymbolicHotKeys") as? [String: Any] {
+            for id in 28...32 {
+                guard let entry = hotkeys["\(id)"] as? [String: Any],
+                      (entry["enabled"] as? Bool) == true,
+                      let value = entry["value"] as? [String: Any],
+                      let parameters = value["parameters"] as? [Int],
+                      parameters.count >= 3 else { continue }
+                let carbon = parameters[2]
+                var flags: CGEventFlags = []
+                if carbon & 0x100 != 0 { flags.insert(.maskCommand) }
+                if carbon & 0x200 != 0 { flags.insert(.maskShift) }
+                if carbon & 0x800 != 0 { flags.insert(.maskAlternate) }
+                if carbon & 0x1000 != 0 { flags.insert(.maskControl) }
+                combos.append((UInt16(parameters[1]), flags))
+            }
+        }
+        // 用户在「高级」里自己加的放行快捷键（第三方截图工具的自定义组合）。
+        for combo in SettingsStore.shared.settings.passthroughHotkeys {
+            combos.append((combo.keyCode, cgFlags(for: combo.modifierFlags)))
+        }
+        passthroughShortcuts = Set(combos.map { Self.shortcutKey(keyCode: $0.0, flags: $0.1) })
+    }
+
+    /// 单独按下的功能键（F1–F12）交给系统，第三方截图工具常用这类快捷键。
+    private static let bareFunctionKeys: Set<UInt16> = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
 
     func start() {
+        reloadPassthroughShortcuts()
         let trusted = AXBridge.isTrusted(prompt: false)
         let tapInstalled = trusted && installEventTap()
         if tapInstalled {
@@ -56,7 +102,10 @@ final class GlobalHotkeyMonitor {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.usingCarbonFallback else { return }
+                guard let self else { return }
+                // 放行名单里可能有用户刚在「高级」里加的快捷键，设置一变就重建。
+                self.reloadPassthroughShortcuts()
+                guard self.usingCarbonFallback else { return }
                 self.carbonRetryCount = 0
                 if SettingsStore.shared.settings.isEnabled {
                     self.registerCarbonHotKey()
@@ -301,6 +350,14 @@ final class GlobalHotkeyMonitor {
                     swallowedKeyCodes.insert(keyCode)
                 }
                 return nil
+            }
+
+            // 系统截图快捷键在面板打开时放行，否则用户没法一边显示切换器一边截图。
+            if sessionActive,
+               passthroughShortcuts.contains(Self.shortcutKey(keyCode: keyCode, flags: flags))
+                   || (Self.bareFunctionKeys.contains(keyCode)
+                       && flags.intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl]).isEmpty) {
+                return Unmanaged.passUnretained(event)
             }
 
             // 面板打开期间：其余按键一律交给面板并吞掉，

@@ -26,8 +26,8 @@ targets:
       properties:
         CFBundleDisplayName: TabCraft
         CFBundleName: TabCraft
-        CFBundleShortVersionString: "1.6.2"
-        CFBundleVersion: "21"
+        CFBundleShortVersionString: "1.6.3"
+        CFBundleVersion: "22"
         CFBundleIconFile: AppIcon
         LSUIElement: true
         LSMinimumSystemVersion: "14.0"

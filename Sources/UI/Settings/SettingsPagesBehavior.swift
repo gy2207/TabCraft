@@ -133,7 +133,95 @@ extension SettingsView {
                         .labelsHidden()
                 }
             }
+
+            advancedGroup
         }
+    }
+
+    // MARK: - 高级（默认收起）
+
+    var advancedGroup: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { showAdvanced.toggle() }
+            } label: {
+                HStack(spacing: 5) {
+                    Text("高级")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(showAdvanced ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+
+            if showAdvanced {
+                SettingsCard {
+                    FieldRow {
+                        HStack(spacing: 6) {
+                            Text("面板打开时放行的快捷键")
+                                .font(.system(size: 13))
+                            InfoBadge(text: "面板打开时会拦截系统按键。这里加进来的组合会放行给系统，用来配合第三方截图工具的自定义快捷键。系统自带的截图键（⌘⇧3/4/5/6）和单独按下的 F1–F12 已经自动放行，不需要重复添加。")
+                            Spacer(minLength: 12)
+                            HotkeyRecorderView(
+                                combo: passthroughDraftBinding,
+                                defaultCombo: screenshotPlaceholderCombo
+                            )
+                        }
+                    }
+                    if store.settings.passthroughHotkeys.isEmpty {
+                        CardDivider()
+                        HStack(spacing: 6) {
+                            Text("还没有额外放行的快捷键")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                    } else {
+                        ForEach(Array(store.settings.passthroughHotkeys.enumerated()), id: \.offset) { pair in
+                            CardDivider()
+                            SettingRow(title: pair.element.displayString) {
+                                Button("移除") {
+                                    guard store.settings.passthroughHotkeys.indices.contains(pair.offset) else { return }
+                                    store.settings.passthroughHotkeys.remove(at: pair.offset)
+                                }
+                                .buttonStyle(.link)
+                                .font(.system(size: 11))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 录制器写入时直接追加：去重，并忽略面板自己的呼出快捷键（放行它会让快捷键失效）。
+    var passthroughDraftBinding: Binding<HotkeyCombo> {
+        Binding(
+            get: { store.settings.passthroughHotkeys.last ?? screenshotPlaceholderCombo },
+            set: { combo in
+                let ownHotkeys = [store.settings.hotkey, store.settings.secondaryHotkey]
+                guard !ownHotkeys.contains(where: { $0.keyCode == combo.keyCode && $0.modifiers == combo.modifiers }) else { return }
+                guard !store.settings.passthroughHotkeys.contains(where: { $0.keyCode == combo.keyCode && $0.modifiers == combo.modifiers }) else { return }
+                store.settings.passthroughHotkeys.append(combo)
+            }
+        )
+    }
+
+    /// 占位组合：⌘⇧3 本身已经默认放行，误加也不会改变行为。
+    var screenshotPlaceholderCombo: HotkeyCombo {
+        HotkeyCombo(
+            keyCode: 20,
+            modifiers: NSEvent.ModifierFlags([.command, .shift]).rawValue,
+            keyLabel: "3"
+        )
     }
 
     var launchAtLoginBinding: Binding<Bool> {

@@ -192,6 +192,8 @@ struct AppSettings: Codable {
     var quickCloseEnabled: Bool = true
     /// 左右 ⌘ 同时按下时，松开修饰键不再收起面板，方便脱手操作。
     var holdPanelWithBothCommands: Bool = false
+    /// 面板打开时额外放行的快捷键（截图工具用），命中的组合直接交给系统。
+    var passthroughHotkeys: [HotkeyCombo] = []
     var isEnabled: Bool = true
     /// 是否在菜单栏显示图标。
     var showInMenuBar: Bool = true
@@ -248,6 +250,7 @@ struct AppSettings: Codable {
         hideCurrentWindow = try container.decodeIfPresent(Bool.self, forKey: .hideCurrentWindow) ?? fallback.hideCurrentWindow
         quickCloseEnabled = try container.decodeIfPresent(Bool.self, forKey: .quickCloseEnabled) ?? fallback.quickCloseEnabled
         holdPanelWithBothCommands = try container.decodeIfPresent(Bool.self, forKey: .holdPanelWithBothCommands) ?? fallback.holdPanelWithBothCommands
+        passthroughHotkeys = try container.decodeIfPresent([HotkeyCombo].self, forKey: .passthroughHotkeys) ?? fallback.passthroughHotkeys
         if !container.contains(.displayScalePercent),
            let legacy = try? decoder.container(keyedBy: LegacyDisplayScaleKeys.self),
            let value = try? legacy.decodeIfPresent(String.self, forKey: .displayScale) {

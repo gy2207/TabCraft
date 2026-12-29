@@ -11,6 +11,8 @@ struct SettingsView: View {
     @State var selectedTab: SettingsTab = .appearance
     @State var authorAvatarImage: NSImage?
     @State var showDonateSheet = false
+    /// 「高级」折叠区是否展开：默认收起，避免技术选项挤占常用设置。
+    @State var showAdvanced = false
 
 
     var body: some View {
