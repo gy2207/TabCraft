@@ -19,11 +19,10 @@ extension SettingsView {
         VStack(alignment: .leading, spacing: 20) {
             group(
                 "系统权限",
-                info: "授权后请重启 App；若仍显示未授权，请先在系统设置中移除旧条目，再添加当前 App。"
+                info: "授权后请重启 App；仍显示未授权就先移除旧条目再添加。"
             ) {
                 permissionRow(
                     title: "辅助功能",
-                    info: "读取窗口列表、激活窗口所必需。",
                     granted: accessibilityGranted
                 ) {
                     _ = AXBridge.isTrusted(prompt: true)
@@ -32,7 +31,6 @@ extension SettingsView {
                 CardDivider()
                 permissionRow(
                     title: "屏幕录制",
-                    info: "生成窗口缩略图所必需；未授权时列表会退化为纯文字。",
                     granted: screenRecordingGranted
                 ) {
                     CGRequestScreenCaptureAccess()
@@ -57,7 +55,7 @@ extension SettingsView {
 
     func permissionRow(
         title: LocalizedStringKey,
-        info: LocalizedStringKey,
+        info: LocalizedStringKey? = nil,
         granted: Bool,
         request: @escaping () -> Void
     ) -> some View {

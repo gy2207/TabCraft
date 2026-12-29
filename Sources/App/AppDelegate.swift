@@ -31,6 +31,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.switcher?.show(initialBackward: backward, scope: scope, combo: combo)
         }
         hotkey.onAdvance = { [weak self] backward in self?.switcher?.moveSelection(backward: backward) }
+        // 面板打开时可以用触控板上下（纵向布局）/ 左右（横向布局）移动焦点。
+        hotkey.onSessionScroll = { [weak self] stepsX, stepsY in
+            self?.switcher?.handleScroll(stepsX: stepsX, stepsY: stepsY)
+        }
+        // 按住 Tab / 反向键连续移动，到列表两端就停。
+        hotkey.onRepeatAdvance = { [weak self] backward in
+            self?.switcher?.moveSelectionRepeating(backward: backward) ?? false
+        }
         hotkey.onCommit = { [weak self] in self?.switcher?.commitSelection() }
         hotkey.onCancel = { [weak self] in self?.switcher?.cancel() }
         // 面板打开期间所有按键都在事件点击层交回面板，系统快捷键不会跟着一起触发。

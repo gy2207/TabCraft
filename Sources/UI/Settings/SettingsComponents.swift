@@ -282,6 +282,7 @@ enum SettingsTab: String, CaseIterable, Hashable, Identifiable {
     case behavior
     case filter
     case permissions
+    case advanced
     case about
 
     var id: String { rawValue }
@@ -294,6 +295,7 @@ enum SettingsTab: String, CaseIterable, Hashable, Identifiable {
         case .behavior: return "行为"
         case .filter: return "过滤规则"
         case .permissions: return "权限"
+        case .advanced: return "高级"
         case .about: return "关于"
         }
     }
@@ -306,6 +308,7 @@ enum SettingsTab: String, CaseIterable, Hashable, Identifiable {
         case .behavior: return "slider.horizontal.3"
         case .filter: return "line.3.horizontal.decrease.circle"
         case .permissions: return "lock.shield"
+        case .advanced: return "gearshape.2"
         case .about: return "info.circle"
         }
     }

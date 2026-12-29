@@ -21,6 +21,11 @@ final class ThumbnailStore {
     private var diskBytesByFile: [String: Int] = [:]
     private var diskTotalBytes = 0
     private var writesSincePrune = 0
+    /// 每张缩略图只落一份文件，用窗口号做文件名；稳定标识只在内存里做转发索引，
+    /// 关掉又重开的同名窗口仍能命中。缓存本身每次启动都会清空，索引无需持久化。
+    private var stableIndex: [String: String] = [:]
+    /// 已落盘内容的摘要：画面没变时直接跳过写入，避免每次呼出都重写全部缩略图。
+    private var digestByFile: [String: UInt64] = [:]
 
     private init() {
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -42,12 +47,16 @@ final class ThumbnailStore {
         memoryCache.object(forKey: "w\(windowID)" as NSString)
     }
 
-    /// 先按窗口号找，找不到再按稳定标识找（最小化过、关掉又重开的窗口）。
+    /// 先按窗口号找，找不到再按稳定标识转发到的文件找（最小化过、关掉又重开的窗口）。
     /// 文件读取与 JPEG 解码都放到后台线程，避免呼出面板时在主线程解析一堆图片造成卡顿。
     func diskImage(windowID: CGWindowID, stableKey: String) async -> NSImage? {
         let directory = self.directory
+        var tokens = ["w\(windowID)"]
+        if let mapped = stableIndex["k\(stableKey)"], mapped != tokens[0] {
+            tokens.append(mapped)
+        }
         let image = await Task.detached(priority: .userInitiated) {
-            ThumbnailStore.decodeFromDisk(directory: directory, tokens: ["w\(windowID)", "k\(stableKey)"])
+            ThumbnailStore.decodeFromDisk(directory: directory, tokens: tokens)
         }.value
         guard let image else { return nil }
         memoryCache.setObject(image, forKey: "w\(windowID)" as NSString, cost: Self.bytes(of: image))
@@ -56,21 +65,28 @@ final class ThumbnailStore {
 
     func save(_ image: NSImage, windowID: CGWindowID, stableKey: String) {
         memoryCache.setObject(image, forKey: "w\(windowID)" as NSString, cost: Self.bytes(of: image))
+        let token = "w\(windowID)"
+        stableIndex["k\(stableKey)"] = token
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-        // 同一张图只编码一次，两份索引写同样的字节；编码与落盘都放后台，
-        // 主线程只负责内存缓存，避免逐张写入卡住 60fps 的面板刷新。
+        // 一张图只写一个文件；编码与落盘都放后台，主线程只负责内存缓存。
         let directory = self.directory
-        let tokens = ["w\(windowID)", "k\(stableKey)"]
+        let fileName = "\(Self.hash(token)).jpg"
         Task { [weak self] in
             let data = await Task.detached(priority: .utility) {
                 ThumbnailStore.jpegData(cgImage: cgImage)
             }.value
-            guard let data else { return }
-            let written = await Task.detached(priority: .utility) {
-                ThumbnailStore.writeFiles(data, tokens: tokens, directory: directory)
+            guard let data, let self else { return }
+            let digest = await Task.detached(priority: .utility) {
+                ThumbnailStore.digest(data)
             }.value
-            guard let self, !written.isEmpty else { return }
-            self.noteWrites(written, bytes: data.count)
+            // 画面和上次一样就不再写盘，省掉重复的 650KB 写入。
+            guard self.digestByFile[fileName] != digest else { return }
+            let written = await Task.detached(priority: .utility) {
+                ThumbnailStore.writeFile(data, fileName: fileName, directory: directory)
+            }.value
+            guard written else { return }
+            self.digestByFile[fileName] = digest
+            self.noteWrites([fileName], bytes: data.count)
         }
     }
 
@@ -81,6 +97,8 @@ final class ThumbnailStore {
         diskBytesByFile = [:]
         diskTotalBytes = 0
         writesSincePrune = 0
+        stableIndex = [:]
+        digestByFile = [:]
         memoryCache.removeAllObjects()
     }
 
@@ -107,15 +125,20 @@ final class ThumbnailStore {
         return representation.representation(using: .jpeg, properties: [.compressionFactor: 0.7])
     }
 
-    /// 后台线程的落盘：两份索引写同一份字节，返回实际写入的文件名。
-    private nonisolated static func writeFiles(_ data: Data, tokens: [String], directory: URL) -> [String] {
-        var written: [String] = []
-        for token in tokens {
-            let url = directory.appendingPathComponent("\(hash(token)).jpg")
-            guard (try? data.write(to: url, options: .atomic)) != nil else { continue }
-            written.append(url.lastPathComponent)
+    /// 后台线程的落盘：一张图一个文件，返回是否写成功。
+    private nonisolated static func writeFile(_ data: Data, fileName: String, directory: URL) -> Bool {
+        let url = directory.appendingPathComponent(fileName)
+        return (try? data.write(to: url, options: .atomic)) != nil
+    }
+
+    /// FNV-1a over bytes：判断画面是否真的变了，同样的内容不重复写盘。
+    private nonisolated static func digest(_ data: Data) -> UInt64 {
+        var value: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in data {
+            value ^= UInt64(byte)
+            value = value &* 0x100_0000_01b3
         }
-        return written
+        return value
     }
 
     /// 写入成功后只在主线程更新占用统计，落盘本身已在后台完成。

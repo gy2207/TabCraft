@@ -9,7 +9,7 @@ extension SettingsView {
         VStack(alignment: .leading, spacing: 20) {
             group(
                 "忽略的应用",
-                info: "被忽略的应用不会出现在切换器中，修改在下次唤起时生效。"
+                info: "被忽略的应用不出现在切换器；下次唤起生效。"
             ) {
                 if appRules.isEmpty {
                     HStack(spacing: 10) {

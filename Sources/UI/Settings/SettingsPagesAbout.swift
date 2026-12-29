@@ -53,7 +53,7 @@ extension SettingsView {
                 .padding(.vertical, 14)
             }
 
-            group("语言", info: "切换后界面文案立即更新，无需重启。") {
+            group("语言", info: "切换后立即生效，无需重启。") {
                 SettingRow(title: "界面语言") {
                     SettingsDropdown(
                         selection: $store.settings.appLanguage,

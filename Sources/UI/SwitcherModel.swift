@@ -49,6 +49,13 @@ final class SwitcherModel {
         keyboardNavigated = true
     }
 
+    /// 触控板滚动用：到头就停，不绕回另一端，避免一路滑下去又从最上面开始。
+    func moveClamped(by delta: Int) {
+        guard !items.isEmpty else { return }
+        selectedIndex = min(max(selectedIndex + delta, 0), items.count - 1)
+        keyboardNavigated = true
+    }
+
     /// 悬停选中：只在指针真实移动（或首次进入）时生效。
     /// 缩略图加载、列表刷新都会重建条目视图，若只看 hover 状态会把焦点从键盘选择抢回鼠标位置。
     func hoverSelect(_ index: Int, at point: CGPoint) {

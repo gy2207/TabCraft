@@ -9,7 +9,7 @@ struct HotkeyRecorderView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(combo.displayString)
+            Text(verbatim: Localized.hotkey(combo))
                 .font(.system(size: 13, weight: .medium, design: .rounded))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -97,7 +97,8 @@ struct HotkeyRecorderView: View {
 enum HotkeyKeyCap {
     static let width: CGFloat = 92
     static let height: CGFloat = 24
-    static let recordWidth: CGFloat = 46
+    /// 录制按钮按「Record」的宽度留足，英文界面下不会被截成「Reco…」。
+    static let recordWidth: CGFloat = 54
 }
 
 enum KeyLabel {

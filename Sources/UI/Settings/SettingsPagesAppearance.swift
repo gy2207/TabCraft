@@ -6,10 +6,7 @@ extension SettingsView {
     var appearancePage: some View {
         VStack(alignment: .leading, spacing: 20) {
             group("玻璃") {
-                SettingRow(
-                    title: "玻璃类型",
-                    info: "液态玻璃需要 macOS 26 或更高版本，其它系统自动使用毛玻璃。"
-                ) {
+                SettingRow(title: "玻璃类型") {
                     SettingsDropdown(
                         selection: $store.settings.glassKind,
                         options: GlassKind.allCases,
@@ -17,10 +14,7 @@ extension SettingsView {
                     )
                 }
                 CardDivider()
-                SettingRow(
-                    title: "Clear 变体",
-                    info: "液态玻璃的透明版本，背景越单调差异越明显。"
-                ) {
+                SettingRow(title: "Clear 变体") {
                     Toggle("", isOn: $store.settings.liquidStyleClear)
                         .toggleStyle(.switch)
                         .labelsHidden()
@@ -37,10 +31,7 @@ extension SettingsView {
             }
 
             group("外观细节") {
-                SettingRow(
-                    title: "焦点样式",
-                    info: "选中窗口的描边风格：浅色更轻，深色更醒目；「跟随系统」会按系统当前是浅色还是深色外观自动选用前两种。"
-                ) {
+                SettingRow(title: "焦点样式") {
                     SettingsDropdown(
                         selection: $store.settings.focusStyle,
                         options: FocusStyle.allCases,
@@ -48,16 +39,28 @@ extension SettingsView {
                     )
                 }
                 CardDivider()
-                SettingRow(
-                    title: "显示前台指示灯",
-                    info: "在未被 ⌘M 最小化、也未被 ⌘H 隐藏的窗口上显示一个小圆点，类似 Dock 的运行指示灯。"
-                ) {
+                SettingRow(title: "显示前台指示灯") {
                     Toggle("", isOn: $store.settings.showFrontmostIndicator)
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }
                 CardDivider()
-                SettingRow(title: "圆角", info: "面板与窗口卡片的圆角半径。") {
+                SettingRow(title: "显示底部提示栏") {
+                    Toggle("", isOn: $store.settings.showPanelFooter)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
+                CardDivider()
+                SettingRow(
+                    title: "标题与应用名同行",
+                    info: "仅图标模式下，把窗口标题和应用名放在同一行，列表更紧凑；长标题末尾省略。"
+                ) {
+                    Toggle("", isOn: $store.settings.inlinePanelTitles)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
+                CardDivider()
+                SettingRow(title: "圆角") {
                     HStack(spacing: 10) {
                         Slider(
                             value: Binding(
@@ -77,7 +80,7 @@ extension SettingsView {
                 CardDivider()
                 SettingRow(
                     title: "App 图标",
-                    info: "Dock 与关于页显示的图标，运行时可切换，Finder 里的 .app 文件图标不受影响。"
+                    info: "Dock 与关于页的图标；Finder 里的 .app 图标不变。"
                 ) {
                     SettingsDropdown(
                         selection: $store.settings.appIconStyle,
@@ -86,10 +89,7 @@ extension SettingsView {
                     )
                 }
                 CardDivider()
-                SettingRow(
-                    title: "菜单栏图标",
-                    info: "菜单栏显示的小图标，18pt 模板图，跟随系统深浅色。"
-                ) {
+                SettingRow(title: "菜单栏图标") {
                     SettingsDropdown(
                         selection: $store.settings.menuBarIconStyle,
                         options: IconStyle.allCases,
@@ -103,7 +103,7 @@ extension SettingsView {
                     Text("预览")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
-                    InfoBadge(text: "这里只呈现圆角、色调与描边；玻璃实际的透明度取决于面板背后的桌面内容。")
+                    InfoBadge(text: "只呈现圆角、色调与描边；实际透明度取决于背后的桌面。")
                     Spacer(minLength: 0)
                 }
                 GlassContainer(
@@ -148,10 +148,7 @@ extension SettingsView {
                     )
                 }
                 CardDivider()
-                SettingRow(
-                    title: "显示内容",
-                    info: "「仅图标」只显示应用图标与窗口标题，不加载缩略图，速度更快。"
-                ) {
+                SettingRow(title: "显示内容") {
                     SettingsDropdown(
                         selection: $store.settings.displayStyle,
                         options: DisplayStyle.allCases,
@@ -161,7 +158,7 @@ extension SettingsView {
                 CardDivider()
                 SettingRow(
                     title: "切换单位",
-                    info: "「按应用」每个应用只出现一次，激活它最前面的窗口。"
+                    info: "「按应用」每个应用只出现一次，激活最前面的窗口。"
                 ) {
                     SettingsDropdown(
                         selection: $store.settings.grouping,
@@ -172,10 +169,7 @@ extension SettingsView {
             }
 
             group("缩放") {
-                SettingRow(
-                    title: "显示大小",
-                    info: "横向和纵向都按窗口数量自动适配；百分比同时影响图标、文字与面板尺寸。"
-                ) {
+                SettingRow(title: "显示大小") {
                     HStack(spacing: 10) {
                         Slider(
                             value: Binding(
@@ -200,10 +194,7 @@ extension SettingsView {
             }
 
             group("位置") {
-                SettingRow(
-                    title: "出现位置",
-                    info: "「跟随鼠标」总在指针所在屏幕居中；「屏幕记忆」同样跟随指针，但沿用这块屏上次拖动后的位置；「主屏幕」固定在主屏；「上次位置」回到上次拖到的屏幕与位置。"
-                ) {
+                SettingRow(title: "出现位置") {
                     SettingsDropdown(
                         selection: $store.settings.panelScreenMode,
                         options: PanelScreenMode.allCases,
@@ -211,10 +202,7 @@ extension SettingsView {
                     )
                 }
                 CardDivider()
-                SettingRow(
-                    title: "重置位置",
-                    info: "清掉拖动记忆，面板回到目标屏幕中央。"
-                ) {
+                SettingRow(title: "重置位置") {
                     Button("恢复居中") {
                         PanelPosition.reset()
                     }

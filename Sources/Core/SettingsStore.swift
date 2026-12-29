@@ -223,6 +223,16 @@ struct AppSettings: Codable {
     /// 100 为标准大小，范围 70–150，按百分比缩放图标、文字与面板。
     var displayScalePercent: Int = 100
     var showFrontmostIndicator: Bool = true
+    /// 面板底部的提示栏：关掉后只剩窗口列表，画面更干净。
+    var showPanelFooter: Bool = true
+    /// 仅图标模式的自定义尺寸：开启后忽略「显示大小」百分比，按下面两个值出图。
+    var iconCustomSizeEnabled: Bool = false
+    /// 仅图标模式的面板宽度（pt），只影响纵向列表。
+    var iconCustomWidth: Double = 360
+    /// 仅图标模式的图标大小（pt），行高与字号按它等比推导。
+    var iconCustomIconSize: Double = 42
+    /// 仅图标模式下列表把窗口标题与应用名排在同一行，列表更紧凑。
+    var inlinePanelTitles: Bool = false
     /// 列表里排除呼出面板前正在使用的那个窗口。
     var hideCurrentWindow: Bool = false
     /// 面板打开时，按住 ⌘ 再按 Delete 快速关闭当前选中项。
@@ -231,6 +241,10 @@ struct AppSettings: Codable {
     var panelWindowActionsEnabled: Bool = true
     /// 左右 ⌘ 同时按下时，松开修饰键不再收起面板，方便脱手操作。
     var holdPanelWithBothCommands: Bool = false
+    /// 触控板 / 滚轮移动焦点的速度倍率：0.5–2.0，越大越快，默认 1.0。
+    var scrollSpeed: Double = 1.0
+    /// 每滚动一格是否触发一次触控板触感反馈。
+    var scrollHapticFeedback: Bool = true
     /// 面板打开时额外放行的快捷键（截图工具用），命中的组合直接交给系统。
     var passthroughHotkeys: [HotkeyCombo] = []
     var isEnabled: Bool = true
@@ -288,10 +302,17 @@ struct AppSettings: Codable {
         displayStyle = try container.decodeIfPresent(DisplayStyle.self, forKey: .displayStyle) ?? fallback.displayStyle
         displayScalePercent = try container.decodeIfPresent(Int.self, forKey: .displayScalePercent) ?? fallback.displayScalePercent
         showFrontmostIndicator = try container.decodeIfPresent(Bool.self, forKey: .showFrontmostIndicator) ?? fallback.showFrontmostIndicator
+        showPanelFooter = try container.decodeIfPresent(Bool.self, forKey: .showPanelFooter) ?? fallback.showPanelFooter
+        iconCustomSizeEnabled = try container.decodeIfPresent(Bool.self, forKey: .iconCustomSizeEnabled) ?? fallback.iconCustomSizeEnabled
+        iconCustomWidth = try container.decodeIfPresent(Double.self, forKey: .iconCustomWidth) ?? fallback.iconCustomWidth
+        iconCustomIconSize = try container.decodeIfPresent(Double.self, forKey: .iconCustomIconSize) ?? fallback.iconCustomIconSize
+        inlinePanelTitles = try container.decodeIfPresent(Bool.self, forKey: .inlinePanelTitles) ?? fallback.inlinePanelTitles
         hideCurrentWindow = try container.decodeIfPresent(Bool.self, forKey: .hideCurrentWindow) ?? fallback.hideCurrentWindow
         quickCloseEnabled = try container.decodeIfPresent(Bool.self, forKey: .quickCloseEnabled) ?? fallback.quickCloseEnabled
         panelWindowActionsEnabled = try container.decodeIfPresent(Bool.self, forKey: .panelWindowActionsEnabled) ?? fallback.panelWindowActionsEnabled
         holdPanelWithBothCommands = try container.decodeIfPresent(Bool.self, forKey: .holdPanelWithBothCommands) ?? fallback.holdPanelWithBothCommands
+        scrollSpeed = try container.decodeIfPresent(Double.self, forKey: .scrollSpeed) ?? fallback.scrollSpeed
+        scrollHapticFeedback = try container.decodeIfPresent(Bool.self, forKey: .scrollHapticFeedback) ?? fallback.scrollHapticFeedback
         passthroughHotkeys = try container.decodeIfPresent([HotkeyCombo].self, forKey: .passthroughHotkeys) ?? fallback.passthroughHotkeys
         if !container.contains(.displayScalePercent),
            let legacy = try? decoder.container(keyedBy: LegacyDisplayScaleKeys.self),

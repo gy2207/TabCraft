@@ -3,13 +3,22 @@ import AppKit
 
 struct IconBarMetrics {
     let percent: Int
+    /// 仅图标模式的自定义图标大小：非空时直接以它为准，忽略百分比。
+    var iconSizeOverride: CGFloat? = nil
 
     private var factor: CGFloat { CGFloat(percent) / 100 }
     /// 横向图标在标准尺寸上再放大 10%。
     private let iconBoost: CGFloat = 1.1
 
-    var maxIcon: CGFloat { 80 * iconBoost * factor }
-    var minIcon: CGFloat { 20 * iconBoost * factor }
+    var maxIcon: CGFloat { iconSizeOverride ?? 80 * iconBoost * factor }
+    var minIcon: CGFloat { iconSizeOverride ?? 20 * iconBoost * factor }
+    /// 按设置取度量：仅图标模式开启自定义尺寸时按用户给的图标大小排版。
+    static func resolve(_ settings: AppSettings) -> IconBarMetrics {
+        if settings.displayStyle == .icon, settings.iconCustomSizeEnabled {
+            return IconBarMetrics(percent: settings.displayScalePercent, iconSizeOverride: CGFloat(settings.iconCustomIconSize))
+        }
+        return IconBarMetrics(percent: settings.displayScalePercent)
+    }
     var spacing: CGFloat { 14 * factor }
     var horizontalPadding: CGFloat { 36 * factor }
     var verticalPadding: CGFloat { 12 * factor }
@@ -33,7 +42,10 @@ struct IconBarMetrics {
         let count = CGFloat(max(count, 1))
         let available = width - horizontalPadding - spacing * (count - 1)
         let itemWidth = available / count
-        return min(maxIcon, max(minIcon, itemWidth - ringInset))
+        let fit = itemWidth - ringInset
+        // 条目多到放不下时继续缩小图标（最低 12pt），避免被面板裁掉；
+        // 自定义图标大小时 maxIcon 就是用户给的值，宽度不够同样按可用空间缩。
+        return min(maxIcon, max(12, fit))
     }
 
     func barHeight(iconSize: CGFloat) -> CGFloat {
@@ -51,6 +63,8 @@ struct ThumbnailGridLayout {
 
 struct DisplayMetrics {
     let percent: Int
+    /// 仅图标模式的自定义图标尺寸：非空时图标、行高与字号都以它为准，忽略百分比。
+    var iconSizeOverride: CGFloat? = nil
 
     private var factor: CGFloat { CGFloat(percent) / 100 }
 
@@ -61,10 +75,28 @@ struct DisplayMetrics {
     var thumbnailSubtitleFont: CGFloat { 11 * factor }
 
     // 纵向：仅图标
-    var iconRowHeight: CGFloat { 72 * factor }
-    var iconRowIcon: CGFloat { 42 * factor }
-    var iconRowTitleFont: CGFloat { 12 * factor }
-    var iconRowSubtitleFont: CGFloat { 10 * factor }
+    /// 图标大小：默认跟随百分比，自定义尺寸时用用户给的值。
+    var iconRowIcon: CGFloat { iconSizeOverride ?? 42 * factor }
+    /// 行高按图标大小等比推导（默认 42 → 72），字号同理，避免自定时图标与文字比例失衡。
+    var iconRowHeight: CGFloat { iconRowIcon * (72.0 / 42.0) }
+    var iconRowTitleFont: CGFloat { 12 * iconRowIcon / 42 }
+    var iconRowSubtitleFont: CGFloat { 10 * iconRowIcon / 42 }
+
+    /// 按设置取度量：仅图标模式开启自定义尺寸时按图标大小出图，其余情况跟着显示大小百分比走。
+    static func resolve(_ settings: AppSettings) -> DisplayMetrics {
+        if settings.displayStyle == .icon, settings.iconCustomSizeEnabled {
+            return DisplayMetrics(percent: settings.displayScalePercent, iconSizeOverride: CGFloat(settings.iconCustomIconSize))
+        }
+        return DisplayMetrics(percent: settings.displayScalePercent)
+    }
+
+    /// 纵向面板宽度：仅图标自定义尺寸时用用户给的宽度，否则用默认宽度。
+    static func verticalWidth(_ settings: AppSettings) -> CGFloat {
+        if settings.displayStyle == .icon, settings.iconCustomSizeEnabled {
+            return CGFloat(settings.iconCustomWidth)
+        }
+        return DisplayMetrics(percent: settings.displayScalePercent).verticalPanelWidth
+    }
 
     // 横向：缩略图卡片
     var cardWidth: CGFloat { 260 * factor }
@@ -80,6 +112,12 @@ struct DisplayMetrics {
     static let gridHorizontalPadding: CGFloat = 24
     /// 底部栏（分隔线 + 操作提示）的高度：纵向算面板高度、横向反推可用高度都用它。
     static let footerChrome: CGFloat = 50
+    /// 实际要预留的底栏高度：用户关掉底栏、或横向仅图标条自带极简样式时为 0。
+    static func footerChrome(for settings: AppSettings) -> CGFloat {
+        guard settings.showPanelFooter else { return 0 }
+        if settings.layout == .horizontal, settings.displayStyle == .icon { return 0 }
+        return footerChrome
+    }
     /// 面板与屏幕可见边缘之间预留的间距。
     static let screenMargin: CGFloat = 60
 
@@ -197,11 +235,17 @@ struct SwitcherView: View {
         settings.layout == .horizontal && settings.displayStyle == .icon
     }
 
+    /// 面板里实际预留的底栏高度：隐藏底栏时为 0，网格与面板尺寸共用同一份数值。
+    private var chromeForFooter: CGFloat {
+        guard settings.showPanelFooter, !isMinimalBar else { return 0 }
+        return DisplayMetrics.footerChrome
+    }
+
     private var panelContent: some View {
         VStack(spacing: 0) {
             content
 
-            if !isMinimalBar {
+            if !isMinimalBar && settings.showPanelFooter {
                 Divider().opacity(0.14)
                 footer
             }
@@ -323,7 +367,10 @@ struct SwitcherView: View {
     // MARK: - 纵向 / 仅图标
 
     private var verticalIconList: some View {
-        let baseRowHeight = DisplayMetrics(percent: settings.displayScalePercent).iconRowHeight
+        let metrics = DisplayMetrics.resolve(settings)
+        let baseRowHeight = metrics.iconRowHeight
+        // 自定义尺寸开启时把图标大小传进每一行，保证视图与面板尺寸用同一份数值。
+        let iconOverride = metrics.iconSizeOverride
         return GeometryReader { geometry in
             let count = max(model.items.count, 1)
             let spacing: CGFloat = 3
@@ -342,7 +389,9 @@ struct SwitcherView: View {
                         focusStyle: settings.focusStyle,
                         cornerRadius: CGFloat(settings.cornerRadius),
                         percent: settings.displayScalePercent,
+                        iconOverride: iconOverride,
                         quickKey: model.quickKeys[item.id],
+                        inlineTitles: settings.inlinePanelTitles,
                         onActivate: { model.activate(index) }
                     )
                     .onContinuousHover(coordinateSpace: .local) { phase in
@@ -368,7 +417,8 @@ struct SwitcherView: View {
             let layout = DisplayMetrics(percent: settings.displayScalePercent).thumbnailGrid(
                 count: model.items.count,
                 maxWidth: geometry.size.width,
-                maxHeight: geometry.size.height + DisplayMetrics.footerChrome
+                maxHeight: geometry.size.height + chromeForFooter,
+                verticalChrome: chromeForFooter
             )
             let indexed = Array(model.items.enumerated())
             let rows = stride(from: 0, to: max(indexed.count, 1), by: layout.columns).map { start in
@@ -408,7 +458,7 @@ struct SwitcherView: View {
     }
 
     private var horizontalIconBar: some View {
-        let bar = IconBarMetrics(percent: settings.displayScalePercent)
+        let bar = IconBarMetrics.resolve(settings)
         return GeometryReader { geometry in
             let count = max(model.items.count, 1)
             let iconSize = bar.iconSize(forWidth: geometry.size.width, count: count)
@@ -424,6 +474,7 @@ struct SwitcherView: View {
                         focusStyle: settings.focusStyle,
                         cornerRadius: CGFloat(settings.cornerRadius),
                         percent: settings.displayScalePercent,
+                        iconOverride: bar.iconSizeOverride,
                         quickKey: model.quickKeys[item.id],
                         // 输入关闭时退回系统切换器的手感：只显示焦点下的应用名。
                         showsAllNames: settings.inputMode != .off,
@@ -443,38 +494,36 @@ struct SwitcherView: View {
     }
 
     private var footer: some View {
-        // 三段式横排：左侧操作提示、中间计数、右侧当前快捷键，用 Spacer 隔开避免文字互相覆盖。
-        // 面板很窄（显示大小调小时）间距与字号一起收一点，避免「⌘⌫ 关闭」被折成两行。
+        // 左右两侧各占一半弹性空间，中间的计数始终落在面板正中，不会被左侧提示挤偏。
         let factor = CGFloat(settings.displayScalePercent) / 100
-        return HStack(spacing: 12 * factor) {
-            if model.settings.quickCloseEnabled {
-                Text("⌘⌫ 关闭")
-            }
-            if model.settings.panelWindowActionsEnabled {
-                if settings.layout == .horizontal {
-                    // 横向面板更宽，把三个窗口操作键都列出来。
-                    Text("⌃⌘W 关窗")
-                    Text("⌃⌘M 最小化")
-                    Text("⌃⌘H 隐藏")
-                } else {
-                    Text("⌃⌘W 关窗")
+        return HStack(spacing: 8 * factor) {
+            HStack(spacing: 12 * factor) {
+                if model.settings.quickCloseEnabled {
+                    Text("⌘⌫ 退出")
+                }
+                if model.settings.panelWindowActionsEnabled {
+                    if settings.layout == .horizontal {
+                        // 横向面板更宽，把三个窗口操作键都列出来。
+                        Text("⌃⌘W 关窗")
+                        Text("⌃⌘M 最小化")
+                        Text("⌃⌘H 隐藏")
+                    } else {
+                        Text("⌃⌘W 关窗")
+                    }
                 }
             }
-            Text("⎋ 取消")
-
-            Spacer(minLength: 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             footerStatus
                 .fixedSize()
 
-            Spacer(minLength: 4)
-
-            Text(model.activeHotkeyLabel.isEmpty ? settings.hotkey.displayString : model.activeHotkeyLabel)
+            Text(verbatim: model.activeHotkeyLabel.isEmpty ? Localized.hotkey(settings.hotkey) : model.activeHotkeyLabel)
                 .font(.system(size: 10, weight: .medium, design: .rounded))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(Capsule().fill(Color.white.opacity(0.1)))
                 .fixedSize()
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .font(.system(size: max(9, 10 * factor)))
         .lineLimit(1)
@@ -789,12 +838,28 @@ private struct IconRow: View {
     let focusStyle: FocusStyle
     let cornerRadius: CGFloat
     let percent: Int
+    /// 仅图标自定义尺寸时的图标大小；为空时跟随百分比。
+    var iconOverride: CGFloat? = nil
     let quickKey: String?
+    /// 窗口标题与应用名是否排在同一行。
+    var inlineTitles: Bool = false
     let onActivate: () -> Void
 
     @State private var isHovered = false
 
-    private var metrics: DisplayMetrics { DisplayMetrics(percent: percent) }
+    /// 状态角标：隐藏 / 最小化 / 其它空间，两种排版共用。
+    @ViewBuilder
+    private var statusBadges: some View {
+        if item.app?.isHidden == true {
+            StatusBadge(text: "隐藏")
+        } else if !item.isAppOnly && item.isMinimized {
+            StatusBadge(text: "最小化")
+        } else if !item.isAppOnly && !item.isOnScreen && !item.isStateUnverified {
+            StatusBadge(text: "其它空间")
+        }
+    }
+
+    private var metrics: DisplayMetrics { DisplayMetrics(percent: percent, iconSizeOverride: iconOverride) }
 
     private var iconSize: CGFloat {
         min(metrics.iconRowIcon, rowHeight - 18)
@@ -817,27 +882,44 @@ private struct IconRow: View {
         HStack(spacing: 10) {
             iconView
                 .overlay(alignment: .bottomTrailing) {
-                    QuickKeyBadge(letter: quickKey, size: 17, inset: -6)
+                    // 角标跟着图标大小一起缩放，自定尺寸后不会出现大图标配小角标。
+                    QuickKeyBadge(
+                        letter: quickKey,
+                        size: max(14, iconSize * 0.4),
+                        inset: -max(14, iconSize * 0.4) * 0.35
+                    )
                 }
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.displayTitle)
-                    .font(.system(size: metrics.iconRowTitleFont, weight: .semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+            if inlineTitles {
+                // 标题与应用名同一行：列表更紧凑，长标题在尾部省略。
                 HStack(spacing: 6) {
+                    Text(item.displayTitle)
+                        .font(.system(size: metrics.iconRowTitleFont, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                     if !item.isAppOnly {
                         Text(item.appName)
                             .font(.system(size: metrics.iconRowSubtitleFont))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                            .truncationMode(.middle)
                     }
-                    if item.app?.isHidden == true {
-                        StatusBadge(text: "隐藏")
-                    } else if !item.isAppOnly && item.isMinimized {
-                        StatusBadge(text: "最小化")
-                    } else if !item.isAppOnly && !item.isOnScreen && !item.isStateUnverified {
-                        StatusBadge(text: "其它空间")
+                    statusBadges
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.displayTitle)
+                        .font(.system(size: metrics.iconRowTitleFont, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    HStack(spacing: 6) {
+                        if !item.isAppOnly {
+                            Text(item.appName)
+                                .font(.system(size: metrics.iconRowSubtitleFont))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        statusBadges
                     }
                 }
             }
@@ -881,12 +963,16 @@ private struct IconBarItem: View {
     let focusStyle: FocusStyle
     let cornerRadius: CGFloat
     let percent: Int
+    /// 仅图标自定义尺寸时的图标大小；为空时跟随百分比。
+    var iconOverride: CGFloat? = nil
     let quickKey: String?
     /// 是否给所有条目显示应用名；关闭时为「只显示焦点项」的系统切换器样式。
     let showsAllNames: Bool
     let onActivate: () -> Void
 
-    private var bar: IconBarMetrics { IconBarMetrics(percent: percent) }
+    private var bar: IconBarMetrics {
+        IconBarMetrics(percent: percent, iconSizeOverride: iconOverride)
+    }
 
     private var iconView: some View {
         Group {
@@ -917,7 +1003,9 @@ private struct IconBarItem: View {
 
                 iconView
                     .overlay(alignment: .bottomTrailing) {
-                        QuickKeyBadge(letter: quickKey)
+                        // 角标跟随图标大小缩放，自定尺寸后保持视觉比例。
+                        let badge = max(14, iconSize * 0.32)
+                        QuickKeyBadge(letter: quickKey, size: badge, inset: -badge * 0.35)
                     }
             }
             .frame(width: iconSize + bar.ringInset, height: iconSize + bar.ringInset)

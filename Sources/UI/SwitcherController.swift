@@ -20,6 +20,8 @@ final class SwitcherController {
     private var keyMonitor: Any?
     private var previousApplication: NSRunningApplication?
     private var settingsWindow: NSWindow?
+    /// 本次会话里被临时收起的设置窗口：呼出切换器时它不该跟着一起被提到前台。
+    private var stashedSettingsWindow = false
     private var settingsCloseObserver: NSObjectProtocol?
     private var resignObserver: NSObjectProtocol?
     private var pendingInitialBackward = false
@@ -41,6 +43,7 @@ final class SwitcherController {
     private var presentTask: Task<Void, Never>?
 
     init() {
+        SwitcherController.shared = self
         hostingView = NSHostingView(rootView: SwitcherView(model: model))
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
@@ -70,6 +73,8 @@ final class SwitcherController {
     // MARK: - 显示与隐藏
 
     func show(initialBackward: Bool = false, scope: ListScope = .all, combo: HotkeyCombo? = nil) {
+        // 正在看尺寸预览时直接按快捷键：先收起预览，按正常流程呼出。
+        if isPreviewing { endPreview() }
         guard !panel.isVisible, !sessionPending else { return }
         warmupTask?.cancel()
         warmupTask = nil
@@ -87,7 +92,7 @@ final class SwitcherController {
         let settings = SettingsStore.shared.settings
         model.settings = settings
         // 右下角显示本次实际按下的快捷键，而不是设置里的主快捷键。
-        model.activeHotkeyLabel = (combo ?? settings.hotkey).displayString
+        model.activeHotkeyLabel = Localized.hotkey(combo ?? settings.hotkey)
         model.items = []
         model.thumbnails = [:]
 
@@ -135,6 +140,71 @@ final class SwitcherController {
         }
     }
 
+    // MARK: - 尺寸预览
+
+    /// 设置页需要在调尺寸时唤起预览面板，这里留一个弱引用入口。
+    static weak var shared: SwitcherController?
+    private var previewTask: Task<Void, Never>?
+    private var isPreviewing = false
+
+    /// 所见即所得的尺寸预览：按当前设置现场排版真实面板，放在设置窗口那一屏的右下角，
+    /// 不吃焦点、不响应鼠标，调参停手 2 秒后自动收起；继续拖动滑杆会重新计时。
+    func previewPanel() {
+        guard !sessionPending, !panel.isVisible || isPreviewing else { return }
+        let settings = SettingsStore.shared.settings
+        model.settings = settings
+        if !isPreviewing {
+            guard let settingsWindow, settingsWindow.isVisible else { return }
+            isPreviewing = true
+            model.query = ""
+            quickKeyFilterLetter = nil
+            let cached = filtered(orderedByMRU(enumerator.recentItems() ?? []), scope: .all)
+            allItems = cached
+            model.items = cached
+            model.isLoading = false
+            model.showsLoadingSpinner = false
+            model.selectedIndex = 0
+            fillMemoryThumbnails(for: cached)
+            assignQuickKeys()
+        }
+        positionPanel(rows: max(model.items.count, 1), settings: settings)
+        placePreviewPanel()
+        panel.ignoresMouseEvents = true
+        panel.alphaValue = 1
+        panel.orderFrontRegardless()
+
+        previewTask?.cancel()
+        previewTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.endPreview()
+        }
+    }
+
+    /// 预览固定在设置窗口所在屏幕的右下角：面板在屏幕中央会盖住正在拖动的滑杆。
+    private func placePreviewPanel() {
+        guard let screen = settingsWindow?.screen ?? NSScreen.main else { return }
+        let area = screen.visibleFrame
+        let size = panel.frame.size
+        panel.setFrame(
+            NSRect(x: area.maxX - size.width - 40, y: area.minY + 40, width: size.width, height: size.height),
+            display: true
+        )
+    }
+
+    func endPreview() {
+        guard isPreviewing else { return }
+        previewTask?.cancel()
+        previewTask = nil
+        isPreviewing = false
+        panel.ignoresMouseEvents = false
+        panel.orderOut(nil)
+        model.items = []
+        model.thumbnails = [:]
+        model.isLoading = false
+        model.showsLoadingSpinner = false
+    }
+
     /// 用当前 MRU 记录重排缓存列表：应用级按 AppMRU，应用内按窗口级 MRU。
     /// 缓存列表是枚举时排好的，快速连切时它是过期的；这里在内存里按最新顺序重排，
     /// 保证「再点一次」选到的是上一个窗口，而不是刚切过去的那个。
@@ -168,6 +238,12 @@ final class SwitcherController {
 
     /// 真正把面板显示出来：激活自己、成为 key window、淡入并补发悬停事件。
     private func presentPanel() {
+        // 设置窗口开着但不是当前焦点窗口时，激活本应用会把本 App 的所有窗口一起提到前台，
+        // 表现就是「一按 ⌘Tab，设置面板跟着一起冒出来」。先把它临时收起，会话结束后原样放回。
+        if let settingsWindow, settingsWindow.isVisible, !settingsWindow.isKeyWindow {
+            stashedSettingsWindow = true
+            settingsWindow.orderOut(nil)
+        }
         // 必须强制激活：协作式 activate() 在后台常驻 App 上可能被忽略，
         // 面板拿不到 key window 状态时 SwiftUI 的 onHover 永远不会触发。
         NSApp.activate(ignoringOtherApps: true)
@@ -218,6 +294,7 @@ final class SwitcherController {
             rememberPanelCenter()
             didDragPanel = false
         }
+        if isPreviewing { endPreview() }
         endPanelDrag()
         presentTask?.cancel()
         presentTask = nil
@@ -237,6 +314,12 @@ final class SwitcherController {
         model.thumbnails = [:]
         model.isLoading = false
         model.showsLoadingSpinner = false
+        // 把临时藏起来的设置窗口放回去。此时本应用还在前台，窗口回到原位置；
+        // 紧接着若切换到别的应用，它会自然落到目标应用后面，不会盖住别人。
+        if stashedSettingsWindow {
+            stashedSettingsWindow = false
+            settingsWindow?.orderFront(nil)
+        }
         onSessionEnd?()
         warmCacheSoon()
     }
@@ -264,6 +347,37 @@ final class SwitcherController {
         guard sessionPending else { return }
         hoverNudgeSuspended = true
         model.move(by: backward ? -1 : 1)
+    }
+
+    /// 按住 Tab / 反向键时的连续移动：和触控板滚动一样到底就停，不绕回另一端。
+    /// 返回是否真的挪动了一格，没挪动（已到两端）时由调用方停止重复。
+    func moveSelectionRepeating(backward: Bool) -> Bool {
+        guard sessionPending, !model.items.isEmpty else { return false }
+        hoverNudgeSuspended = true
+        let before = model.selectedIndex
+        model.moveClamped(by: backward ? -1 : 1)
+        return model.selectedIndex != before
+    }
+
+    /// 触控板 / 滚轮移动焦点：横向布局按左右、纵向布局按上下，另一轴作兜底。
+    /// 方向遵循「内容跟手」——滑动方向与列表滚动方向一致；到列表两端就停住，不循环。
+    func handleScroll(stepsX: Int, stepsY: Int) {
+        guard sessionPending else { return }
+        let horizontal = model.settings.layout == .horizontal
+        let primary = horizontal ? stepsX : stepsY
+        let secondary = horizontal ? stepsY : stepsX
+        let steps = primary != 0 ? primary : secondary
+        guard steps != 0 else { return }
+        hoverNudgeSuspended = true
+        // 一次手势最多走 3 项，到边界就停，不再从另一端绕回来。
+        // 正向滚动（内容向上走）＝ 往列表后面翻，与滚动文档时的观感一致。
+        let delta = (steps > 0 ? 1 : -1) * min(abs(steps), 3)
+        let before = model.selectedIndex
+        model.moveClamped(by: delta)
+        // 到列表两端没挪动就不震，避免用户贴着边界滑时一直空震。
+        if model.selectedIndex != before, model.settings.scrollHapticFeedback {
+            HapticFeedback.step()
+        }
     }
 
     func commitSelection() {
@@ -889,28 +1003,34 @@ final class SwitcherController {
         if rows == 0 {
             // 空状态（没有窗口 / 关键词无匹配）：里面是一段说明文字，不能按「一个条目」的高度算，
             // 否则图标和说明会被面板上下边缘裁掉。这里按两行正文的高度留出空间。
-            let metrics = DisplayMetrics(percent: settings.displayScalePercent)
+            let metrics = DisplayMetrics.resolve(settings)
             if settings.layout == .horizontal && settings.displayStyle == .icon {
-                let bar = IconBarMetrics(percent: settings.displayScalePercent)
-                width = max(bar.idealWidth(count: 1), 340 * CGFloat(settings.displayScalePercent) / 100)
+                let bar = IconBarMetrics.resolve(settings)
+                width = settings.iconCustomSizeEnabled
+                    ? min(CGFloat(settings.iconCustomWidth), visible.width - 80)
+                    : max(bar.idealWidth(count: 1), 340 * CGFloat(settings.displayScalePercent) / 100)
                 height = max(bar.barHeight(iconSize: bar.iconSize(forWidth: width, count: 1)), 130)
             } else if settings.layout == .horizontal {
                 let layout = metrics.thumbnailGrid(
                     count: 1,
                     maxWidth: visible.width * 0.8,
-                    maxHeight: visible.height - DisplayMetrics.screenMargin
+                    maxHeight: visible.height - DisplayMetrics.screenMargin,
+                    verticalChrome: DisplayMetrics.footerChrome(for: settings)
                 )
                 width = layout.width
                 height = max(layout.height, 150)
             } else {
-                width = metrics.verticalPanelWidth
-                height = DisplayMetrics.footerChrome + metrics.iconRowHeight * 2
+                width = DisplayMetrics.verticalWidth(settings)
+                height = DisplayMetrics.footerChrome(for: settings) + metrics.iconRowHeight * 2
             }
         } else if settings.layout == .horizontal && settings.displayStyle == .icon {
             // 横向图标条：宽度按数量自适应，超出屏幕时由视图缩小图标，不滚动。
-            let bar = IconBarMetrics(percent: settings.displayScalePercent)
+            let bar = IconBarMetrics.resolve(settings)
             let count = max(rows, 1)
-            width = min(bar.idealWidth(count: count), visible.width - 80)
+            // 自定义尺寸时宽度用用户给的值，否则按条目数量自适应。
+            width = settings.iconCustomSizeEnabled
+                ? min(CGFloat(settings.iconCustomWidth), visible.width - 80)
+                : min(bar.idealWidth(count: count), visible.width - 80)
             let iconSize = bar.iconSize(forWidth: width, count: count)
             height = bar.barHeight(iconSize: iconSize)
         } else if settings.layout == .horizontal {
@@ -919,18 +1039,19 @@ final class SwitcherController {
             let layout = DisplayMetrics(percent: settings.displayScalePercent).thumbnailGrid(
                 count: rows,
                 maxWidth: visible.width * 0.8,
-                maxHeight: visible.height - DisplayMetrics.screenMargin
+                maxHeight: visible.height - DisplayMetrics.screenMargin,
+                verticalChrome: DisplayMetrics.footerChrome(for: settings)
             )
             width = layout.width
             height = layout.height
         } else {
             // 纵向：高度随条目数量自适应，行高不足时在视图内等比缩小，不滚动。
-            let metrics = DisplayMetrics(percent: settings.displayScalePercent)
+            let metrics = DisplayMetrics.resolve(settings)
             let baseRowHeight = settings.displayStyle == .icon
                 ? metrics.iconRowHeight
                 : metrics.thumbnailRowHeight
-            let desired = DisplayMetrics.footerChrome + CGFloat(max(rows, 1)) * baseRowHeight
-            width = metrics.verticalPanelWidth
+            let desired = DisplayMetrics.footerChrome(for: settings) + CGFloat(max(rows, 1)) * baseRowHeight
+            width = DisplayMetrics.verticalWidth(settings)
             height = desired
         }
 
@@ -1005,6 +1126,9 @@ final class SwitcherController {
     private var didDragPanel = false
     /// 当前指示线所在的屏幕，跨屏拖动时用来判断是否需要重建覆盖窗。
     private var draggingScreenID: Int?
+    /// 上一帧的吸附状态：从「未贴合」变成「贴合辅助线」时给一次触感反馈。
+    private var dragSnappedX = false
+    private var dragSnappedY = false
     private let guideOverlay = PanelGuideOverlay()
 
     private func screenID(of screen: NSScreen) -> Int {
@@ -1047,6 +1171,14 @@ final class SwitcherController {
             origin.y = min(max(origin.y, union.minY), max(union.maxY - size.height, union.minY))
             panel.setFrameOrigin(origin)
 
+            // 刚贴到中线时给一次触感，和滚动走一格的反馈一致。
+            if (snapsX && !dragSnappedX) || (snapsY && !dragSnappedY),
+               SettingsStore.shared.settings.scrollHapticFeedback {
+                HapticFeedback.step()
+            }
+            dragSnappedX = snapsX
+            dragSnappedY = snapsY
+
             // 跨屏时把指示线换到鼠标所在的屏幕。
             if draggingScreenID != screenID(of: targetScreen) {
                 draggingScreenID = screenID(of: targetScreen)
@@ -1066,6 +1198,8 @@ final class SwitcherController {
         dragStartMouse = nil
         dragStartOrigin = nil
         draggingScreenID = nil
+        dragSnappedX = false
+        dragSnappedY = false
         guideOverlay.hide()
         keepPanelOnScreen()
     }

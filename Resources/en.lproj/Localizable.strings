@@ -39,6 +39,9 @@
 "快捷操作" = "Quick Actions";
 "启动" = "Launch";
 "高级" = "Advanced";
+"滚动" = "Scrolling";
+"兼容性" = "Compatibility";
+"快捷键放行" = "Pass-through";
 "主快捷键" = "Main Shortcut";
 "第二快捷键" = "Secondary Shortcut";
 "反向切换" = "Reverse Cycling";
@@ -73,6 +76,13 @@
 "⌘⌫ 快速关闭" = "⌘⌫ Quick Close";
 "面板内窗口操作" = "Window Actions";
 "双 ⌘ 保持面板" = "Hold with Both ⌘";
+"滚动速度" = "Scroll Speed";
+"触控板触感反馈" = "Trackpad Haptics";
+"左⌘" = "L⌘";
+"右⌘" = "R⌘";
+"测试" = "Test";
+"系统已关闭「用力点按和触感反馈」，所有 App 都无法让触控板震动。" = "Force Click and haptic feedback is off system-wide, so no app can make the trackpad vibrate.";
+"打开触控板设置" = "Open Trackpad Settings";
 "面板打开时放行的快捷键" = "Pass-through Shortcuts";
 "还没有额外放行的快捷键" = "No pass-through shortcuts yet";
 "呼出范围" = "Scope";
@@ -126,42 +136,26 @@
 "仅右 ⌘" = "Right ⌘ Only";
 
 /* ---------- 外观页说明 ---------- */
-"液态玻璃需要 macOS 26 或更高版本，其它系统自动使用毛玻璃。" = "Liquid Glass needs macOS 26 or later; older versions fall back to Frosted Glass.";
-"液态玻璃的透明版本，背景越单调差异越明显。" = "A clearer take on Liquid Glass. The plainer the backdrop, the bigger the difference.";
-"选中窗口的描边风格：浅色更轻，深色更醒目；「跟随系统」会按系统当前是浅色还是深色外观自动选用前两种。" = "Outline style for the selected window: Light is subtle, Dark stands out. System picks whichever matches your current appearance.";
-"在未被 ⌘M 最小化、也未被 ⌘H 隐藏的窗口上显示一个小圆点，类似 Dock 的运行指示灯。" = "Shows a small dot on windows that aren't minimized with ⌘M or hidden with ⌘H, much like the Dock's running indicator.";
-"面板与窗口卡片的圆角半径。" = "Corner radius for the panel and window cards.";
-"Dock 与关于页显示的图标，运行时可切换，Finder 里的 .app 文件图标不受影响。" = "Icon used in the Dock and on the About page. Switchable while running; the .app file icon in Finder stays the same.";
-"菜单栏显示的小图标，18pt 模板图，跟随系统深浅色。" = "Small 18pt template icon in the menu bar. Adapts to light and dark appearance.";
-"这里只呈现圆角、色调与描边；玻璃实际的透明度取决于面板背后的桌面内容。" = "This only shows corner radius, tint and outline. Real glass transparency depends on what's behind the panel.";
+"Dock 与关于页的图标；Finder 里的 .app 图标不变。" = "Icon used in the Dock and About page. The .app icon in Finder stays put.";
+"只呈现圆角、色调与描边；实际透明度取决于背后的桌面。" = "Shows radius, tint and outline only; real transparency depends on what's behind.";
 
 /* ---------- 排列与尺寸页 ---------- */
-"「仅图标」只显示应用图标与窗口标题，不加载缩略图，速度更快。" = "Icons Only shows app icons and window titles without loading thumbnails, so it's faster.";
-"「按应用」每个应用只出现一次，激活它最前面的窗口。" = "Per App lists each app once and activates its frontmost window.";
-"横向和纵向都按窗口数量自动适配；百分比同时影响图标、文字与面板尺寸。" = "Both orientations adapt to the window count automatically. The percentage scales icons, text and panel size.";
-"「跟随鼠标」总在指针所在屏幕居中；「屏幕记忆」同样跟随指针，但沿用这块屏上次拖动后的位置；「主屏幕」固定在主屏；「上次位置」回到上次拖到的屏幕与位置。" = "Follow Mouse centers on the pointer's screen. Remember Screen does the same but reuses that screen's last dragged position. Main Screen always uses the main display. Last Position returns to the screen and spot you last dragged to.";
-"清掉拖动记忆，面板回到目标屏幕中央。" = "Clears the saved position so the panel returns to the center of the target screen.";
+"「按应用」每个应用只出现一次，激活最前面的窗口。" = "Per App lists each app once and activates its frontmost window.";
 "圆角 %lld pt · %@" = "Radius %lld pt · %@";
 "预览效果" = "Preview";
 
 /* ---------- 行为页 ---------- */
-"只对普通窗口生效：其它桌面或全屏空间里的窗口会列进列表。最小化窗口、已隐藏应用的窗口由上面两项单独控制；微信、剪映这类读不到窗口信息的应用，在任何桌面上都只显示一条应用名条目。" = "Applies to regular windows: windows on other desktops or full-screen Spaces are included. Minimized and hidden-app windows are controlled by the two options above. Apps whose windows can't be read (WeChat, CapCut and the like) appear as a single app entry on any desktop.";
-"列表里排除呼出面板前正在使用的那个窗口；如果它是唯一的窗口，仍然会显示，避免面板空着。" = "Leaves out the window that was active before the panel opened. If it's the only window it still shows, so the panel isn't empty.";
-"「搜索」输入关键词即时筛选窗口；「字母直达」按应用名首字母（中文按拼音首字母）筛选候选：只有一个候选时按下字母直接切换（可在下方关闭），多个候选时角标变成 1…9，再按数字即可进入；「关闭」则只响应方向键、Tab、Return 等导航键。" = "Search filters windows as you type. Quick Keys narrows by the app's first letter (pinyin for Chinese): a single match switches right away (can be turned off below), while multiple matches get 1…9 badges you press to open one. Close keeps only the arrow keys, Tab, Return and other navigation keys.";
-"开启后，某个字母只对应一个窗口时按下字母立即切换过去，不再多停一步；关闭后所有字母都先收窄列表，松开 ⌘ 或按 Return 才进入，避免按错字母就切走。" = "When on, a letter matching a single window switches straight away. When off, every letter narrows the list first and you release ⌘ or press Return to commit, so a typo won't switch you away.";
-"面板打开时按住 ⌘ 再按 ⌫，关闭当前选中的窗口；选中的是无窗口应用时直接退出该应用。在字母直达 / 搜索筛选状态下，⌘⌫ 先当作退格用，不会误关窗口。" = "With the panel open, hold ⌘ and press ⌫ to close the selected window, or quit the app when the selection is an app without windows. While filtering with Quick Keys or search, ⌘⌫ acts as Backspace so nothing closes by accident.";
-"面板打开时对选中项生效：⌃⌘W 关闭窗口、⌃⌘M 最小化、⌃⌘H 隐藏所属应用。用 ⌃⌘ 而不是 ⌘ 是为了不和字母直达 / 搜索输入的首字母抢键；关掉后这组快捷键不再响应，面板底部也不再显示对应提示。" = "While the panel is open: ⌃⌘W closes the window, ⌃⌘M minimizes it, ⌃⌘H hides its app. ⌃⌘ is used instead of ⌘ so first-letter input isn't taken over. When off, the shortcuts stop responding and their hints leave the panel footer.";
-"左右 ⌘ 同时按下后，松开按键不再收起面板，可以脱手再用鼠标或键盘选择；Esc 取消、Return 或点击条目仍然立即生效。" = "Once both ⌘ keys are down, releasing them no longer dismisses the panel, so you can pick with the mouse or keyboard. Esc cancels; Return or a click still commits.";
-"面板打开时会拦截系统按键。这里加进来的组合会放行给系统，用来配合第三方截图工具的自定义快捷键。系统自带的截图键（⌘⇧3/4/5/6）和单独按下的 F1–F12 已经自动放行，不需要重复添加。" = "The panel intercepts keystrokes while open. Combinations added here pass through to the system, which is handy for third-party screenshot tools. The built-in ⌘⇧3/4/5/6 shortcuts and bare F1–F12 already pass through.";
-"两个位置可以同时开启；都关闭时仍可通过快捷键使用。" = "Both can be on at once. With both off you can still use the shortcut.";
-"首次开启后，如系统提示需要批准，请在「系统设置 → 通用 → 登录项」中允许。" = "If macOS asks for approval the first time, allow it in System Settings → General → Login Items.";
+"排除呼出前正在用的窗口；它是唯一窗口时仍会显示。" = "Skips the window you were using; kept if it's the only one.";
+"搜索：输入即筛选；字母直达：按首字母（中文按拼音）；关闭：只用方向键与 Return。" = "Search filters as you type. Quick Keys filters by first letter (pinyin for Chinese). Off keeps only arrows and Return.";
+"开启：单候选字母按下即切换；关闭：先收窄列表再确认。" = "On: a lone match switches at once. Off: every letter narrows first, then you confirm.";
+"面板内 ⌘⌫ 关窗口 / 退出无窗口应用；筛选时先当退格。" = "⌘⌫ closes the window or quits a window-less app; acts as Backspace while filtering.";
+"开启 ⌃⌘W 关窗、⌃⌘M 最小化、⌃⌘H 隐藏；关掉则不再响应。" = "⌃⌘W closes, ⌃⌘M minimizes, ⌃⌘H hides. Turn off to disable them.";
+"左右 ⌘ 同时按下后松手不收起面板，按 Esc 取消、Return 确认。" = "Once both ⌘ are down, releasing them keeps the panel open; Esc cancels, Return confirms.";
+"面板打开时这些组合放行给系统；⌘⇧3/4/5/6 与 F1–F12 已自动放行。" = "These combinations pass through to the system while the panel is open. ⌘⇧3/4/5/6 and F1–F12 already do.";
+"若系统要求批准，请在「登录项」中允许。" = "If macOS asks, allow it in Login Items.";
 
 /* ---------- 快捷键页 ---------- */
-"默认 ⌥⇥：按住 Option 连按 Tab 循环，松开 Option 激活。" = "Default is ⌥⇥: hold Option and press Tab to cycle, then release Option to activate.";
-"「全部窗口」包含其它空间、隐藏与最小化的窗口；「仅指示灯」只列未被 ⌘M 最小化、未被 ⌘H 隐藏的窗口。" = "All Windows includes windows on other Spaces, hidden and minimized ones. Lit Windows Only lists windows not minimized with ⌘M or hidden with ⌘H.";
-"默认左 ⌘Tab 显示全部窗口，右 ⌘Tab 只显示指示灯亮的窗口。两个快捷键和各自的范围都可以更改。" = "By default Left ⌘Tab shows all windows and Right ⌘Tab shows lit windows only. Both shortcuts and their scopes are editable.";
-"这一项只影响第二快捷键；「仅指示灯」只列未被 ⌘M 最小化、未被 ⌘H 隐藏的窗口。" = "Affects the secondary shortcut only. Lit Windows Only lists windows not minimized with ⌘M or hidden with ⌘H.";
-"沿用主快捷键的修饰键：按住修饰键时，Tab 向下切换，反向键向上切换。" = "Shares the main shortcut's modifiers: while holding them, Tab moves down the list and this key moves up.";
+"「全部窗口」含其它空间、隐藏与最小化；「仅指示灯」排除最小化与隐藏。" = "All Windows includes other Spaces, hidden and minimized windows. Lit Windows Only excludes minimized and hidden ones.";
 "与主快捷键相同，实际只会触发主快捷键。" = "Same as the main shortcut, so only the main one ever fires.";
 "与主快捷键的按键相同，反向切换不会生效。" = "Same key as the main shortcut, so reverse cycling won't work.";
 "没有修饰键，容易与日常输入冲突。" = "No modifier key, so it may clash with normal typing.";
@@ -172,12 +166,10 @@
 "恢复默认" = "Reset";
 
 /* ---------- 权限页 ---------- */
-"授权后请重启 App；若仍显示未授权，请先在系统设置中移除旧条目，再添加当前 App。" = "Restart the app after granting. If it still shows as not granted, remove the old entry in System Settings and add the current app again.";
-"读取窗口列表、激活窗口所必需。" = "Required to read the window list and activate windows.";
-"生成窗口缩略图所必需；未授权时列表会退化为纯文字。" = "Required for window thumbnails. Without it the list falls back to plain text.";
+"授权后请重启 App；仍显示未授权就先移除旧条目再添加。" = "Restart the app after granting. If it still shows as not granted, remove the old entry and add it again.";
 
 /* ---------- 过滤规则页 ---------- */
-"被忽略的应用不会出现在切换器中，修改在下次唤起时生效。" = "Ignored apps never appear in the switcher. Changes apply the next time it opens.";
+"被忽略的应用不出现在切换器；下次唤起生效。" = "Ignored apps never appear in the switcher; changes apply next time.";
 "已忽略 %lld 个应用" = "%lld apps ignored";
 
 /* ---------- 切换器面板 ---------- */
@@ -190,12 +182,11 @@
 "可能都最小化了、在其它 Space，或被过滤规则隐藏" = "They may be minimized, on another Space, or hidden by your filters";
 "请确认已在系统设置中授予辅助功能权限" = "Make sure Accessibility is granted in System Settings";
 "打开系统设置" = "Open System Settings";
-"⌘⌫ 关闭" = "⌘⌫ Close";
+"⌘⌫ 退出" = "⌘⌫ Quit";
 "⌃⌘W 关窗" = "⌃⌘W Close";
 "⌃⌘M 最小化" = "⌃⌘M Minimize";
 "⌃⌘H 隐藏" = "⌃⌘H Hide";
-"⎋ 取消" = "⎋ Cancel";
-"%lld 个应用" = "%lld apps";
+"显示底部提示栏" = "Show Footer Bar";
 "%lld 个窗口" = "%lld windows";
 "隐藏" = "Hidden";
 "最小化" = "Minimized";
@@ -243,7 +234,7 @@
 "安装更新失败" = "Failed to install the update";
 "安装更新失败：%@" = "Failed to install the update: %@";
 "检查更新失败：%@" = "Update check failed: %@";
-"切换后界面文案立即更新，无需重启。" = "Takes effect immediately — no restart needed.";
+"切换后立即生效，无需重启。" = "Takes effect immediately — no restart needed.";
 
 /* ---------- 更新错误（UpdateChecker） ---------- */
 "暂无公开更新源（仓库未公开）" = "No public update source (the repository is private)";
@@ -270,3 +261,26 @@
 "打开屏幕录制设置" = "Open Screen Recording";
 "稍后" = "Later";
 "无法更新开机自启动" = "Couldn't update the Login Item";
+
+/* ---------- 高级页 ---------- */
+"100% 为默认手感；到头停住，不会绕回另一端。" = "100% is the default feel; it stops at either end instead of wrapping.";
+"每走一格轻震一次；需系统开启「用力点按和触感反馈」。" = "One tap per step; requires Force Click and haptic feedback in System Settings.";
+"不在当前桌面、未最小化、未被隐藏的窗口归此；关掉后不列出，但仍计入窗口总数。" = "Windows not on this desktop, not minimized and not hidden. When off they leave the list but still count toward the app's window total.";
+"图标模式尺寸" = "Icon Mode Size";
+"自定义图标尺寸" = "Custom Icon Size";
+"只对「仅图标」显示模式生效；开启后忽略外观页的「显示大小」百分比。宽度只影响纵向列表，横向图标条仍按数量自适应。调参时会弹出真实面板预览。" = "Applies to Icon Only mode; overrides the Display Size percentage. Width affects the vertical list only. Adjusting shows a live panel preview.";
+"面板宽度" = "Panel Width";
+"图标大小" = "Icon Size";
+"标题与应用名同行" = "Title and App on One Line";
+"仅图标模式下，把窗口标题和应用名放在同一行，列表更紧凑；长标题末尾省略。" = "In Icon Only mode, shows the window title and app name on one line to keep the list compact; long titles are truncated.";
+"显示在菜单栏" = "Show in Menu Bar";
+"显示在 Dock" = "Show in Dock";
+"开机自启动" = "Launch at Login";
+"配置同步" = "Config Sync";
+"导入 / 导出" = "Import / Export";
+"导出…" = "Export…";
+"导入…" = "Import…";
+"导出配置" = "Export Settings";
+"导入配置" = "Import Settings";
+"配置处理失败" = "Settings File Error";
+"导出文件包含全部设置（快捷键、外观、过滤规则等），可在另一台设备导入；导入会覆盖当前全部设置。" = "The exported file contains every setting (shortcuts, appearance, filter rules). Importing it replaces all current settings.";

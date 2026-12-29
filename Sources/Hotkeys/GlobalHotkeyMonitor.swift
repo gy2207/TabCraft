@@ -15,12 +15,26 @@ final class GlobalHotkeyMonitor {
     /// 面板打开期间接管所有按键：交给面板处理后再吞掉，
     /// 避免 ⌘Space、⌃↑ 等系统快捷键在切换过程中被同时触发。
     var onSessionKey: ((UInt16, String?, NSEvent.ModifierFlags) -> Bool)?
+    /// 面板打开期间用触控板 / 滚轮移动焦点：参数是本次累计出的步数（x 轴、y 轴）。
+    var onSessionScroll: ((Int, Int) -> Void)?
+    /// 按住 Tab / 反向键时的连续移动：返回是否真的挪动了（到列表两端返回 false，随即停下）。
+    var onRepeatAdvance: ((Bool) -> Bool)?
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var sessionActive = false
+    /// 滚动累计量：触控板一次手势会送来几十个事件，攒够阈值才走一步。
+    private var scrollAccumX: CGFloat = 0
+    private var scrollAccumY: CGFloat = 0
+    /// 上一格滚动的时间，用来给连续滑动加阻尼：两格之间至少隔这么久。
+    private var lastScrollStepTime: TimeInterval = 0
+    private static let scrollStepInterval: TimeInterval = 0.1
     /// 本次会话是否被「左右 ⌘ 同时按下」钉住：钉住后松开修饰键不收起面板。
     private var sessionPinned = false
+    /// 按住 Tab / 反向键的连续移动：延迟启动 + 固定节奏，松开或到头即停。
+    private var repeatStartWork: DispatchWorkItem?
+    private var repeatTimer: Timer?
+    private var repeatKeyCode: UInt16?
     private var leftCommandDown = false
     private var rightCommandDown = false
     /// 本次会话使用的快捷键与列表范围：松键提交和反向切换都依赖它。
@@ -119,6 +133,7 @@ final class GlobalHotkeyMonitor {
     }
 
     func stop() {
+        stopRepeat()
         eventTapRetryTask?.cancel()
         eventTapRetryTask = nil
         healthTask?.cancel()
@@ -142,6 +157,70 @@ final class GlobalHotkeyMonitor {
 
     func endSession() {
         sessionActive = false
+        scrollAccumX = 0
+        scrollAccumY = 0
+        lastScrollStepTime = 0
+        stopRepeat()
+    }
+
+    /// 按住 Tab / 反向键连续移动：先等过系统的重复延迟，再按固定节奏前进；
+    /// 到列表两端（返回「没挪动」）立即停下，和触控板滚动的头尾限制保持一致。
+    private func startRepeat(backward: Bool, keyCode: UInt16) {
+        stopRepeat()
+        repeatKeyCode = keyCode
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.sessionActive, self.repeatKeyCode == keyCode else { return }
+            self.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.11, repeats: true) { [weak self] _ in
+                guard let self, self.sessionActive, self.repeatKeyCode == keyCode,
+                      let advance = self.onRepeatAdvance else {
+                    self?.stopRepeat()
+                    return
+                }
+                if !advance(backward) {
+                    self.stopRepeat()
+                }
+            }
+        }
+        repeatStartWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32, execute: work)
+    }
+
+    private func stopRepeat() {
+        repeatStartWork?.cancel()
+        repeatStartWork = nil
+        repeatTimer?.invalidate()
+        repeatTimer = nil
+        repeatKeyCode = nil
+    }
+
+    /// 把滚动事件攒成整数步：触控板的像素增量与鼠标滚轮的行增量阈值不同。
+    /// 一次回调最多折算一格，并且两格之间留出间隔，让快速滑动也一格一格走，
+    /// 而不是瞬间从最上面跳到最下面；惯性阶段的残余滚动直接丢弃。
+    private func accumulateScroll(_ event: CGEvent) {
+        guard event.getIntegerValueField(.scrollWheelEventMomentumPhase) == 0 else { return }
+        let continuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
+        // 速度倍率来自设置：阈值与两格之间的最小间隔都按倍率反比缩放。
+        let settings = SettingsStore.shared.settings
+        let speed = min(max(settings.scrollSpeed, 0.5), 2.0)
+        let threshold: CGFloat = (continuous ? 40 : 1) / speed
+        let axis1 = continuous
+            ? event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1)
+            : event.getDoubleValueField(.scrollWheelEventDeltaAxis1)
+        let axis2 = continuous
+            ? event.getDoubleValueField(.scrollWheelEventPointDeltaAxis2)
+            : event.getDoubleValueField(.scrollWheelEventDeltaAxis2)
+        scrollAccumY += CGFloat(axis1)
+        scrollAccumX += CGFloat(axis2)
+
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastScrollStepTime >= Self.scrollStepInterval / speed else { return }
+        let stepsY = scrollAccumY >= threshold ? 1 : (scrollAccumY <= -threshold ? -1 : 0)
+        let stepsX = scrollAccumX >= threshold ? 1 : (scrollAccumX <= -threshold ? -1 : 0)
+        guard stepsX != 0 || stepsY != 0 else { return }
+        lastScrollStepTime = now
+        scrollAccumX = 0
+        scrollAccumY = 0
+        onSessionScroll?(stepsX, stepsY)
     }
 
     // MARK: - 事件点击
@@ -160,6 +239,7 @@ final class GlobalHotkeyMonitor {
         let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
+            | (1 << CGEventType.scrollWheel.rawValue)
 
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -290,11 +370,20 @@ final class GlobalHotkeyMonitor {
 
         guard SettingsStore.shared.settings.isEnabled else {
             sessionActive = false
+            stopRepeat()
             return Unmanaged.passUnretained(event)
         }
 
         let settings = SettingsStore.shared.settings
         let combo = settings.hotkey
+
+        // 面板打开时用触控板 / 滚轮移动焦点，并把滚动事件吞掉：
+        // 既用来切焦点，也避免滚动穿透到背景窗口，把后面的页面一起滚走。
+        if type == .scrollWheel {
+            guard sessionActive else { return Unmanaged.passUnretained(event) }
+            accumulateScroll(event)
+            return nil
+        }
 
         // 左右 ⌘ 同时按下：把本次会话钉住，松开修饰键时不再收起面板。
         if settings.holdPanelWithBothCommands, sessionActive, type == .flagsChanged,
@@ -313,6 +402,7 @@ final class GlobalHotkeyMonitor {
                 }
                 deliver(backward: false, combo: combo, scope: settings.hotkeyScope)
                 swallowedKeyCodes.insert(keyCode)
+                startRepeat(backward: false, keyCode: keyCode)
                 return nil
             }
 
@@ -323,6 +413,7 @@ final class GlobalHotkeyMonitor {
                 }
                 deliver(backward: false, combo: settings.secondaryHotkey, scope: settings.secondaryScope)
                 swallowedKeyCodes.insert(keyCode)
+                startRepeat(backward: false, keyCode: keyCode)
                 return nil
             }
 
@@ -333,6 +424,7 @@ final class GlobalHotkeyMonitor {
                 }
                 deliver(backward: true, combo: active, scope: activeScope)
                 swallowedKeyCodes.insert(keyCode)
+                startRepeat(backward: true, keyCode: keyCode)
                 return nil
             }
 
@@ -346,6 +438,7 @@ final class GlobalHotkeyMonitor {
                 if let fallback = singleSideCommandTabFallback(settings) {
                     if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
                         deliver(backward: false, combo: fallback.combo, scope: fallback.scope)
+                        startRepeat(backward: false, keyCode: keyCode)
                     }
                     swallowedKeyCodes.insert(keyCode)
                 }
@@ -377,6 +470,10 @@ final class GlobalHotkeyMonitor {
             return Unmanaged.passUnretained(event)
 
         case .keyUp:
+            // 松开 Tab / 反向键就停止连续移动。
+            if keyCode == repeatKeyCode {
+                stopRepeat()
+            }
             // 只吞掉真正被我们拦截过的按键，避免普通 Tab 的 keyUp 被吞后应用认为按键一直按着。
             if swallowedKeyCodes.remove(keyCode) != nil {
                 return nil
@@ -396,6 +493,7 @@ final class GlobalHotkeyMonitor {
                 sessionPinned = false
                 leftCommandDown = false
                 rightCommandDown = false
+                stopRepeat()
                 // 被双 ⌘ 钉住时不提交，面板留在屏幕上，用户可以脱手后再选择。
                 guard !pinned else { return Unmanaged.passUnretained(event) }
                 // 提交同样要离开事件点击回调：在里面做窗口隐藏 / 激活会让回调超时，

@@ -23,6 +23,15 @@ enum Localized {
         String(format: text(key), arguments: arguments)
     }
 
+    /// 快捷键展示文本：⌘ 的左右侧别（左⌘ / 右⌘）需要跟随界面语言。
+    static func hotkey(_ combo: HotkeyCombo) -> String {
+        switch combo.commandSide {
+        case .left: return combo.displayString.replacingOccurrences(of: "左⌘", with: text("左⌘"))
+        case .right: return combo.displayString.replacingOccurrences(of: "右⌘", with: text("右⌘"))
+        case .any: return combo.displayString
+        }
+    }
+
     private static let englishBundle: Bundle? = {
         guard let path = Bundle.main.path(forResource: "en", ofType: "lproj") else { return nil }
         return Bundle(path: path)
