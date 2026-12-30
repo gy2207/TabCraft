@@ -41,6 +41,10 @@ final class SwitcherController {
     private var sessionPending = false
     /// 面板呈现（激活自己、显示窗口）的延迟任务；快速点按时会被取消，直接切换。
     private var presentTask: Task<Void, Never>?
+    /// 本次会话是否已经用「真实枚举结果」排过版。
+    /// 首次呈现用的是缓存条目数（可能是占位 6 条），那次排版的尺寸不代表最终大小；
+    /// 枚举结果回来改尺寸时必须重新居中，否则面板会保留旧左上角、看起来偏离屏幕中心。
+    private var sessionOriginLocked = false
 
     init() {
         SwitcherController.shared = self
@@ -84,6 +88,7 @@ final class SwitcherController {
         pendingInitialBackward = initialBackward
         hoverNudgeSuspended = false
         didDragPanel = false
+        sessionOriginLocked = false
         // 每次呼出都是新会话：清掉上次的输入过滤，并把当前焦点窗口记为最近使用。
         model.query = ""
         quickKeyFilterLetter = nil
@@ -113,10 +118,11 @@ final class SwitcherController {
             model.showsLoadingSpinner = false
             model.selectedIndex = 0
 
-            // CGWindowList 列表通常几毫秒就回来，转圈延迟显示，避免闪一下。
+            // 枚举通常几十毫秒就回来；转圈延迟久一点再显示，避免偶尔慢一拍的
+            // 「正在读取窗口…」在面板上闪一下。
             loadingIndicatorTask?.cancel()
             loadingIndicatorTask = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(150))
+                try? await Task.sleep(for: .milliseconds(300))
                 guard let self, !Task.isCancelled, self.model.isLoading else { return }
                 self.model.showsLoadingSpinner = true
             }
@@ -526,6 +532,8 @@ final class SwitcherController {
             model.selectedIndex = initialSelection(visibleItems.count)
         }
         positionPanel(rows: visibleItems.count, settings: model.settings)
+        // 真实列表已经排过版：此后再改尺寸（关闭 / 最小化 / 隐藏条目）只钉住顶边，不再重新居中。
+        sessionOriginLocked = true
         assignQuickKeys()
         loadThumbnails()
     }
@@ -1060,7 +1068,8 @@ final class SwitcherController {
 
         // 面板已经在屏幕上时（关闭 / 最小化一条之后的重排），只改尺寸、钉住顶边：
         // 否则每次都按屏幕中心重新摆，剩下的条目会整体位移，指针下的目标被悄悄挪走。
-        if panel.isVisible {
+        // 但首次排版用的是缓存条目数，枚举结果回来时尺寸会变，这时必须重新居中。
+        if panel.isVisible && sessionOriginLocked {
             let current = panel.frame
             let union = NSScreen.screens.reduce(CGRect.null) { $0.union($1.visibleFrame) }
             var origin = CGPoint(x: current.minX, y: current.maxY - height)

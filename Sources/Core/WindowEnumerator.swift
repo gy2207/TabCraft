@@ -40,7 +40,9 @@ final class WindowEnumerator {
     private var cachedAt: Date?
 
     /// 最近一次枚举结果，用于下次唤起时先渲染，再后台校准。
-    func recentItems(maxAge: TimeInterval = 60) -> [WindowItem]? {
+    /// 缓存有效期给得比较长：列表只是首帧的占位，后台枚举回来立刻校准，
+    /// 过期得太快会让闲置一分钟后的每次唤起都退回「正在读取窗口…」。
+    func recentItems(maxAge: TimeInterval = 600) -> [WindowItem]? {
         guard let cachedAt, Date().timeIntervalSince(cachedAt) <= maxAge, !cachedItems.isEmpty else { return nil }
         return cachedItems
     }
