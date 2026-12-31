@@ -45,6 +45,9 @@ final class SwitcherController {
     /// 首次呈现用的是缓存条目数（可能是占位 6 条），那次排版的尺寸不代表最终大小；
     /// 枚举结果回来改尺寸时必须重新居中，否则面板会保留旧左上角、看起来偏离屏幕中心。
     private var sessionOriginLocked = false
+    /// 「跟随桌面焦点」用的屏幕：在呼出瞬间按当前焦点窗口算好，整个会话沿用它。
+    /// 不能每次排版现算——面板激活后前台应用已经变成 TabCraft，焦点窗口也就变了。
+    private var focusScreen: NSScreen?
 
     init() {
         SwitcherController.shared = self
@@ -96,6 +99,8 @@ final class SwitcherController {
         previousApplication = NSWorkspace.shared.frontmostApplication
         let settings = SettingsStore.shared.settings
         model.settings = settings
+        // 「跟随桌面焦点」要在激活自己之前算好目标屏幕，否则前台应用已经变成本程序。
+        focusScreen = settings.panelScreenMode == .focusedScreen ? screenOfFocusedWindow() : nil
         // 右下角显示本次实际按下的快捷键，而不是设置里的主快捷键。
         model.activeHotkeyLabel = Localized.hotkey(combo ?? settings.hotkey)
         model.items = []
@@ -164,6 +169,7 @@ final class SwitcherController {
             isPreviewing = true
             model.query = ""
             quickKeyFilterLetter = nil
+            focusScreen = nil
             let cached = filtered(orderedByMRU(enumerator.recentItems() ?? []), scope: .all)
             allItems = cached
             model.items = cached
@@ -305,6 +311,7 @@ final class SwitcherController {
         presentTask?.cancel()
         presentTask = nil
         sessionPending = false
+        focusScreen = nil
         panel.orderOut(nil)
         panel.alphaValue = 1
         pendingInitialBackward = false
@@ -1002,7 +1009,9 @@ final class SwitcherController {
     // MARK: - 面板尺寸与位置
 
     private func positionPanel(rows: Int, settings: AppSettings) {
-        let screen = screenUnderMouse()
+        // 跟随桌面焦点用呼出瞬间记下的屏幕；本程序激活后前台应用变了，现算会算错。
+        let focusTarget = settings.panelScreenMode == .focusedScreen ? focusScreen : nil
+        let screen = focusTarget ?? screenUnderMouse()
         let visible = screen.visibleFrame
 
         var width: CGFloat
@@ -1079,23 +1088,14 @@ final class SwitcherController {
             return
         }
 
-        // 出现位置：跟随鼠标所在屏幕、固定主屏幕，或回到上次拖动的位置。
+        // 出现位置：跟随鼠标所在屏幕、跟随焦点窗口所在屏幕，或回到上次拖动的位置。
         var target = screen
         var centerX = visible.midX
         var centerY = visible.midY
         switch settings.panelScreenMode {
-        case .mouse:
+        case .mouse, .focusedScreen:
+            // 目标屏幕已经在上面选好，居中摆放即可。
             break
-        case .mouseRemembering:
-            // 跟随鼠标所在屏幕，但沿用这块屏上次拖动后的位置。
-            if let offset = PanelPosition.screenOffset(for: settings.layout, screenID: screenID(of: screen)) {
-                centerX = visible.midX + offset.x
-                centerY = visible.midY + offset.y
-            }
-        case .main:
-            target = NSScreen.main ?? screen
-            centerX = target.visibleFrame.midX
-            centerY = target.visibleFrame.midY
         case .lastPosition:
             if let stored = PanelPosition.center(for: settings.layout) {
                 centerX = stored.x
@@ -1233,21 +1233,78 @@ final class SwitcherController {
         panel.setFrameOrigin(origin)
     }
 
-    /// 拖动过面板后，收起时记住面板中心（全局坐标）以及它在当前屏幕上的偏移，
-    /// 「上次位置」用绝对坐标，「跟随鼠标·记住位置」用按屏幕记录的偏移。
+    /// 拖动过面板后，收起时记住面板中心（全局坐标），「位置记忆」下次直接回到这里。
     private func rememberPanelCenter() {
         guard panel.isVisible else { return }
         let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
         PanelPosition.setCenter(center, for: model.settings.layout)
-        guard let screen = panel.screen ?? NSScreen.screens.first(where: {
-            $0.visibleFrame.contains(center)
-        }) else { return }
-        let visible = screen.visibleFrame
-        PanelPosition.setScreenOffset(
-            CGPoint(x: center.x - visible.midX, y: center.y - visible.midY),
-            for: model.settings.layout,
-            screenID: screenID(of: screen)
-        )
+    }
+
+    /// 当前焦点窗口所在的屏幕：多显示器时让面板出现在正在使用的那块屏上。
+    /// 先看 WindowServer 里该应用最前面的上屏窗口（本地查询、很快），
+    /// 再看 AX 焦点窗口，都拿不到（或窗口横跨多屏，例如 Finder 桌面）时用系统认定的焦点屏兜底。
+    private func screenOfFocusedWindow() -> NSScreen? {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+            return NSScreen.main
+        }
+        let pid = app.processIdentifier
+
+        if let frame = frontWindowFrame(of: pid), let screen = dominantScreen(for: frame) {
+            return screen
+        }
+        let element = AXUIElementCreateApplication(pid)
+        if let window = AXBridge.element(element, kAXFocusedWindowAttribute as CFString),
+           let frame = AXBridge.frame(of: window),
+           let screen = dominantScreen(for: frame) {
+            return screen
+        }
+        return NSScreen.main ?? screenUnderMouse()
+    }
+
+    /// 该应用在 WindowServer 里最前面的上屏窗口（不含桌面元素）。
+    private func frontWindowFrame(of pid: pid_t) -> CGRect? {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        // CGWindowList 是前后顺序：第一个命中该应用的窗口就是它最前面的窗口。
+        for info in list {
+            guard (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+                  (info[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+                  frame.width >= 80, frame.height >= 40 else { continue }
+            return frame
+        }
+        return nil
+    }
+
+    /// 窗口重心所在的屏幕：与它重叠面积最大、且占窗口面积六成以上的那块屏。
+    /// 横跨多块屏幕的窗口（桌面、全屏铺满）没有重心可言，返回 nil 交给上层兜底。
+    private func dominantScreen(for windowFrame: CGRect) -> NSScreen? {
+        guard let primary = NSScreen.screens.first else { return nil }
+        let area = windowFrame.width * windowFrame.height
+        guard area > 0 else { return nil }
+        var best: (screen: NSScreen, ratio: CGFloat)?
+        for screen in NSScreen.screens {
+            let frame = screen.frame
+            // AX 与 WindowServer 用左上角原点，NSScreen 用左下角原点，换算后再求交集。
+            let flipped = CGRect(
+                x: frame.minX,
+                y: primary.frame.height - frame.maxY,
+                width: frame.width,
+                height: frame.height
+            )
+            let overlap = flipped.intersection(windowFrame)
+            guard !overlap.isNull else { continue }
+            let ratio = overlap.width * overlap.height / area
+            if ratio > (best?.ratio ?? 0) {
+                best = (screen, ratio)
+            }
+        }
+        guard let best, best.ratio >= 0.6 else { return nil }
+        return best.screen
     }
 
     private func screenUnderMouse() -> NSScreen {

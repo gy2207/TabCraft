@@ -89,11 +89,10 @@ enum InputMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// 面板出现的位置：跟随鼠标所在屏幕、固定主屏幕，或回到上次拖动的位置。
+/// 面板出现的位置：跟随鼠标所在屏幕、跟随当前焦点窗口所在屏幕（多显示器），或回到上次拖动的位置。
 enum PanelScreenMode: String, Codable, CaseIterable, Identifiable {
     case mouse
-    case mouseRemembering
-    case main
+    case focusedScreen
     case lastPosition
 
     var id: String { rawValue }
@@ -101,9 +100,19 @@ enum PanelScreenMode: String, Codable, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .mouse: return Localized.text("跟随鼠标")
-        case .mouseRemembering: return Localized.text("屏幕记忆")
-        case .main: return Localized.text("主屏幕")
-        case .lastPosition: return Localized.text("上次位置")
+        case .focusedScreen: return Localized.text("跟随桌面焦点")
+        case .lastPosition: return Localized.text("位置记忆")
+        }
+    }
+
+    /// 旧版本存过「屏幕记忆」与「主屏幕」两个取值。未知取值会让整份设置解码失败被重置，
+    /// 这里按最接近的语义迁移：屏幕记忆 → 位置记忆，主屏幕 → 跟随桌面焦点。
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        switch raw {
+        case "mouseRemembering": self = .lastPosition
+        case "main": self = .focusedScreen
+        default: self = PanelScreenMode(rawValue: raw) ?? .mouse
         }
     }
 }

@@ -114,9 +114,8 @@
 "搜索" = "Search";
 "字母直达" = "Quick Keys";
 "跟随鼠标" = "Follow Mouse";
-"屏幕记忆" = "Remember Screen";
-"主屏幕" = "Main Screen";
-"上次位置" = "Last Position";
+"跟随桌面焦点" = "Follow Focused Screen";
+"位置记忆" = "Remember Position";
 "纵向" = "Vertical";
 "横向" = "Horizontal";
 "缩略图" = "Thumbnails";
